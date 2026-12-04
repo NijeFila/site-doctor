@@ -36,7 +36,8 @@ export interface SnapshotOptions {
 export const MAX_SNAPSHOT_URLS = 25;
 
 async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
+  // A copy gives an ArrayBuffer-backed view, which every runtime's digest() accepts.
+  const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
