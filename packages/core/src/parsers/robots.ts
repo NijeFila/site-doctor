@@ -63,7 +63,11 @@ export function parseRobots(text: string): RobotsTxt {
 
   body.split(/\r\n|\r|\n/).forEach((rawLine, index) => {
     const line = index + 1;
-    const content = rawLine.replace(/^\uFEFF/, '').split('#')[0]?.trim() ?? '';
+    const content =
+      rawLine
+        .replace(/^\uFEFF/, '')
+        .split('#')[0]
+        ?.trim() ?? '';
     if (content === '') return;
     const colon = content.indexOf(':');
     if (colon <= 0) {

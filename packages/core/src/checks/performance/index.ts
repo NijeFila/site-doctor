@@ -1,7 +1,9 @@
 import type { CheckModule } from '../../engine/registry.js';
+import { performanceChecks } from './checks.js';
+import { en, sr } from './messages.js';
 
 export const performanceModule: CheckModule = {
   name: 'performance',
-  checks: [],
-  messages: { en: { checks: {}, labels: {} }, sr: { checks: {}, labels: {} } },
+  checks: performanceChecks,
+  messages: { en, sr },
 };
