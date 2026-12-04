@@ -6,6 +6,10 @@ report, snapshot and comparison formats have their own schema versions
 
 ## Unreleased
 
+- Fixed: `pnpm build` built nothing on Linux and macOS, because the shell expanded the
+  package filter. The 1.0.0 release tarballs are not affected.
+- The release script refuses to build when package versions disagree.
+
 ## 1.0.0 – 2026-12-05
 
 First release.
