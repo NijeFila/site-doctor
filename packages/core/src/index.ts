@@ -90,3 +90,6 @@ export { VERSION } from './version.js';
 
 // Snapshots and migration comparison
 export * from './snapshot/index.js';
+
+// Human-readable output
+export * from './format/index.js';
