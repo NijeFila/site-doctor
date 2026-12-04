@@ -1,9 +1,14 @@
 import { commonLabels } from '../i18n/common.js';
-import { countResults, isProblem, prioritize } from '../report/priority.js';
+import { countResults, isProblem, prioritize, type StatusCounts } from '../report/priority.js';
 import type { CheckResult, Evidence, EvidenceValue, Report } from '../report/types.js';
 import { formatStrings } from './strings.js';
 
 const NOT_VERDICT = new Set(['unsupported', 'inconclusive', 'unavailable']);
+
+/** Results we could not judge. Not-applicable results are left out: they are not shown. */
+function notJudged(counts: StatusCounts): number {
+  return counts.byStatus.unsupported + counts.byStatus.inconclusive + counts.byStatus.unavailable;
+}
 
 function valueText(value: EvidenceValue): string {
   if (value === null) return '—';
@@ -58,12 +63,7 @@ export function formatReportText(report: Report, options: TextOptions = {}): str
   const lines: string[] = [
     paint('1', s.reportTitle(report.target.url ?? report.target.hostname)),
     `${s.generated}: ${report.finishedAt}  ·  ${s.vantage}: ${report.environment.vantage}`,
-    s.counts(
-      counts.byStatus.fail,
-      counts.byStatus.warn,
-      counts.byStatus.pass,
-      counts.total - counts.byStatus.fail - counts.byStatus.warn - counts.byStatus.pass,
-    ),
+    s.counts(counts.byStatus.fail, counts.byStatus.warn, counts.byStatus.pass, notJudged(counts)),
   ];
   if (report.partial) lines.push(paint('33', s.partial(report.skippedChecks.length)));
   lines.push('');
@@ -135,12 +135,7 @@ export function formatReportMarkdown(report: Report): string {
     '',
     `${s.generated}: ${report.finishedAt} · ${s.vantage}: ${mdEscape(report.environment.vantage)}`,
     '',
-    s.counts(
-      counts.byStatus.fail,
-      counts.byStatus.warn,
-      counts.byStatus.pass,
-      counts.total - counts.byStatus.fail - counts.byStatus.warn - counts.byStatus.pass,
-    ),
+    s.counts(counts.byStatus.fail, counts.byStatus.warn, counts.byStatus.pass, notJudged(counts)),
     '',
     `_${s.scoreNote}_`,
     '',
@@ -249,7 +244,7 @@ ${r.limitations.length === 0 ? '' : `<p class="limits">${escapeHtml(s.limitation
   return `<!doctype html><html lang="${report.locale === 'sr' ? 'sr-Latn' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${REPORT_CSS}</style></head><body>
 <h1>${escapeHtml(title)}</h1><p class="meta">${escapeHtml(s.generated)}: ${escapeHtml(report.finishedAt)} · ${escapeHtml(s.vantage)}: ${escapeHtml(report.environment.vantage)}</p>
-<p>${escapeHtml(s.counts(counts.byStatus.fail, counts.byStatus.warn, counts.byStatus.pass, counts.total - counts.byStatus.fail - counts.byStatus.warn - counts.byStatus.pass))}</p>
+<p>${escapeHtml(s.counts(counts.byStatus.fail, counts.byStatus.warn, counts.byStatus.pass, notJudged(counts)))}</p>
 <p class="meta">${escapeHtml(s.scoreNote)}</p>${report.partial ? `<p><strong>${escapeHtml(s.partial(report.skippedChecks.length))}</strong></p>` : ''}
 <h2>${escapeHtml(problems.length > 0 ? s.fixFirst : s.nothingToFix)}</h2>${problems.length > 0 ? `<ol>${problems.map((r) => `<li><strong>${escapeHtml(r.title)}</strong>: ${escapeHtml(r.summary)}</li>`).join('')}</ol>` : ''}
 ${sections}</body></html>`;

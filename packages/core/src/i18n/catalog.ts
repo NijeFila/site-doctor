@@ -89,10 +89,32 @@ export function pluralSr(n: number, one: string, few: string, other: string): st
   return `${n} ${form}`;
 }
 
+/**
+ * Serbian dates take the month in the genitive ("13. avgusta 2027."), which Intl does not
+ * produce for sr-Latn, so they are assembled here.
+ */
+const SR_MONTHS_GENITIVE = [
+  'januara',
+  'februara',
+  'marta',
+  'aprila',
+  'maja',
+  'juna',
+  'jula',
+  'avgusta',
+  'septembra',
+  'oktobra',
+  'novembra',
+  'decembra',
+];
+
 export function formatDate(iso: string, locale: Locale): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat(locale === 'sr' ? 'sr-Latn-RS' : 'en-GB', {
+  if (locale === 'sr') {
+    return `${date.getUTCDate()}. ${SR_MONTHS_GENITIVE[date.getUTCMonth()] ?? ''} ${date.getUTCFullYear()}.`;
+  }
+  return new Intl.DateTimeFormat('en-GB', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
