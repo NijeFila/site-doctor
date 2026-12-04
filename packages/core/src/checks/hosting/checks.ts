@@ -86,11 +86,11 @@ export const expectedMail = defineCheck({
   async run(ctx) {
     const expected = ctx.options.expectations.mailExchangers ?? [];
     if (expected.length === 0) return outcome.other('no-expectation', 'not_applicable');
-    const mx = await ctx.dns(ctx.target.domain, 'MX');
+    const mx = await ctx.dns(ctx.target.hostname, 'MX');
     if (!mx.ok)
       return outcome.other('not-measured', 'unavailable', { evidence: errorEvidence(mx.error) });
     const observed = recordsOf(mx.value, 'MX').map((r) => r.data.exchange);
-    return compare(expected, observed, normalizeName, { domain: ctx.target.domain });
+    return compare(expected, observed, normalizeName, { domain: ctx.target.hostname });
   },
 });
 

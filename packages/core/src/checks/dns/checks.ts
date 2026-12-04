@@ -459,7 +459,7 @@ export const propagation = defineCheck({
     const servers = ctx.options.publicResolvers;
     if (servers.length === 0) return outcome.other('disabled', 'unsupported');
     const type: RecordType = ctx.options.profile === 'email' ? 'MX' : 'A';
-    const name = ctx.options.profile === 'email' ? ctx.target.domain : ctx.target.hostname;
+    const name = ctx.target.hostname;
 
     const answers = await Promise.all(
       servers.map(async (server) => ({ server, observed: await ctx.dns(name, type, { server }) })),
