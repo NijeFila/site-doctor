@@ -36,6 +36,28 @@ if (status !== '' && !process.argv.includes('--allow-dirty')) {
   process.exit(1);
 }
 
+// One version everywhere: the published packages, the web UI and the version reports carry.
+const manifestVersion = (path) => JSON.parse(readFileSync(join(root, path), 'utf8')).version;
+const expected = manifestVersion('packages/core/package.json');
+const found = {
+  'packages/core/src/version.ts': /VERSION = '([^']+)'/.exec(
+    readFileSync(join(root, 'packages/core/src/version.ts'), 'utf8'),
+  )?.[1],
+  ...Object.fromEntries(
+    [...packages, 'web'].map((name) => [
+      `packages/${name}/package.json`,
+      manifestVersion(`packages/${name}/package.json`),
+    ]),
+  ),
+};
+const mismatched = Object.entries(found).filter(([, version]) => version !== expected);
+if (mismatched.length > 0) {
+  process.stderr.write(
+    `Versions disagree with packages/core/package.json (${expected}): ${mismatched.map(([file, v]) => `${file} has ${v}`).join(', ')}\n`,
+  );
+  process.exit(1);
+}
+
 // Fresh outputs: stale files in dist/ would end up in a tarball.
 for (const name of [...packages, 'web'])
   rmSync(join(root, 'packages', name, 'dist'), { recursive: true, force: true });
