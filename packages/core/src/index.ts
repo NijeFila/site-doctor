@@ -87,3 +87,6 @@ export {
 } from './parsers/decompress.js';
 
 export { VERSION } from './version.js';
+
+// Snapshots and migration comparison
+export * from './snapshot/index.js';
