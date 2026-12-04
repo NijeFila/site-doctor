@@ -158,3 +158,34 @@ describe('configuration', () => {
     expect((await server.app.inject('/api/monitors')).statusCode).toBe(404);
   });
 });
+
+describe('static UI', () => {
+  it('serves built files with cache headers and never answers a missing asset with HTML', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'site-doctor-ui-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>UI</title>');
+    writeFileSync(join(dir, 'assets', 'app-1234.js'), 'export {};');
+    writeFileSync(join(dir, '.env'), 'SECRET=1');
+    server = await testServer({ SITE_DOCTOR_STATIC_DIR: dir });
+
+    const index = await server.app.inject('/');
+    expect(index.headers['content-type']).toContain('text/html');
+    expect(index.headers['cache-control']).toBe('no-cache');
+    expect(index.headers['content-security-policy']).toContain("script-src 'self'");
+    const asset = await server.app.inject('/assets/app-1234.js');
+    expect(asset.headers['cache-control']).toContain('immutable');
+    // A file added after start (a rebuild) is served too.
+    writeFileSync(join(dir, 'assets', 'app-5678.js'), 'export {};');
+    expect((await server.app.inject('/assets/app-5678.js')).statusCode).toBe(200);
+    const missing = await server.app.inject('/assets/app-0000.js');
+    expect(missing.statusCode).toBe(404);
+    expect(missing.headers['content-type']).toContain('application/json');
+    const dotfile = await server.app.inject('/.env');
+    expect([403, 404]).toContain(dotfile.statusCode);
+    expect(dotfile.body).not.toContain('SECRET');
+    expect((await server.app.inject('/../package.json')).statusCode).toBe(404);
+  });
+});

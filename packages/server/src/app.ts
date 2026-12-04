@@ -101,20 +101,22 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   }
 
   if (config.staticDir !== null && existsSync(resolve(config.staticDir, 'index.html'))) {
+    // The UI routes with URL fragments (#/report/...), so the server only serves real files;
+    // there is no catch-all that could answer a missing script with HTML.
     await app.register(fastifyStatic, {
       root: resolve(config.staticDir),
       index: 'index.html',
-      wildcard: false,
+      dotfiles: 'deny',
+      setHeaders: (res, path) => {
+        // Built assets carry a content hash in their name and never change.
+        res.header(
+          'Cache-Control',
+          /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache',
+        );
+      },
     });
-    // The UI routes on the client; unknown non-API paths get the app shell.
-    app.setNotFoundHandler((request, reply) => {
-      if (request.method === 'GET' && !request.url.startsWith('/api/'))
-        return reply.sendFile('index.html');
-      return sendError(reply, 404, 'not_found', 'Not found.');
-    });
-  } else {
-    app.setNotFoundHandler((_request, reply) => sendError(reply, 404, 'not_found', 'Not found.'));
   }
+  app.setNotFoundHandler((_request, reply) => sendError(reply, 404, 'not_found', 'Not found.'));
 
   app.setErrorHandler(
     (error: { statusCode?: number; validation?: unknown; message: string }, request, reply) => {
