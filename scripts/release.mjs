@@ -47,12 +47,30 @@ run('pnpm build');
 cpSync(join(root, 'packages/web/dist'), join(root, 'packages/server/public'), { recursive: true });
 // Each tarball carries the license, the notice and the third-party licenses it distributes.
 const legal = ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md'];
+const versions = Object.fromEntries(
+  packages.map((name) => [
+    name,
+    JSON.parse(readFileSync(join(root, 'packages', name, 'package.json'), 'utf8')).version,
+  ]),
+);
 for (const name of packages) {
   const dir = join(root, 'packages', name);
+  const manifestPath = join(dir, 'package.json');
+  const manifest = readFileSync(manifestPath, 'utf8');
   for (const file of legal) cpSync(join(root, file), join(dir, file));
+  // pnpm replaces workspace: ranges itself, but the dependency order it writes varies from
+  // run to run, which changes the tarball. Exact versions written here keep the order fixed.
+  writeFileSync(
+    manifestPath,
+    manifest.replace(/"@site-doctor\/(\w+)": "workspace:\*"/g, (_, dep) => {
+      if (versions[dep] === undefined) throw new Error(`Unknown workspace package ${dep}`);
+      return `"@site-doctor/${dep}": "${versions[dep]}"`;
+    }),
+  );
   try {
     run(`pnpm pack --pack-destination "${out}"`, dir);
   } finally {
+    writeFileSync(manifestPath, manifest);
     for (const file of legal) rmSync(join(dir, file), { force: true });
   }
 }
