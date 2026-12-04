@@ -263,7 +263,9 @@ describe('size limits', () => {
     const response = await adapter.http(request(path, { maxBodyBytes: 256 * 1024 }));
     expect(response.body).toHaveLength(256 * 1024);
     expect(response.bodyTruncated).toBe(true);
-    expect(response.transferBytes).toBeLessThan(gzipBomb.length);
+    // Only the decoded size is asserted. The compressed bomb is about 100 KB, small enough to
+    // arrive in a single socket read on some systems, so how much of it was read is not a
+    // property of the adapter. Stopping early on the wire is tested with endless streams.
     expect(performance.now() - started).toBeLessThan(2000);
   });
 
