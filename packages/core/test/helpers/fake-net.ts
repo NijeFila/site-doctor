@@ -35,6 +35,8 @@ export type FakeZone = Partial<
   authenticated?: boolean;
   /** Answers carry the AA flag (authoritative server). */
   authoritative?: boolean;
+  /** DNSSEC validation fails: SERVFAIL unless the query sets the CD flag. */
+  bogus?: boolean;
   /** Records placed in the authority section, e.g. NS records of a referral. */
   authority?: DnsRecordData[];
 };
@@ -156,12 +158,11 @@ export function fakeNet(site: FakeSite): FakeNet {
           query.server,
         );
       }
-      return answerFrom(
-        site.dns?.[query.name],
-        query.name,
-        query.type,
-        query.server ?? '192.0.2.53',
-      );
+      const zone = site.dns?.[query.name];
+      if (zone?.bogus === true && query.checkingDisabled !== true) {
+        return answerFrom({ [query.type]: 'SERVFAIL' }, query.name, query.type, '192.0.2.53');
+      }
+      return answerFrom(zone, query.name, query.type, query.server ?? '192.0.2.53');
     },
     async tls(request) {
       calls.push(`TLS ${request.hostname}`);

@@ -174,16 +174,23 @@ describe('dns.dnssec', () => {
       (await runModule(dnsModule, 'example.com', signed, opts)).result('dns.dnssec').outcome,
     ).toBe('validated');
 
-    // The fake answers SOA queries with SERVFAIL unless... the CD query goes to the same zone entry,
-    // so model bogus data by failing only the validated probe.
     const bogus = zone();
     Object.assign(bogus.dns!['example.com']!, {
       DS: [{ type: 'DS', keyTag: 1, algorithm: 13, digestType: 2, digest: 'aa' }],
-      SOA: 'SERVFAIL',
+      bogus: true,
     });
     const run = await runModule(dnsModule, 'example.com', bogus, opts);
-    // With no way to answer the CD query differently, the check must not claim "bogus".
-    expect(run.result('dns.dnssec').outcome).toBe('servfail');
+    expect(run.result('dns.dnssec')).toMatchObject({
+      status: 'fail',
+      outcome: 'bogus',
+      severity: 'critical',
+    });
+
+    // A SERVFAIL that persists with checking disabled is not DNSSEC's fault.
+    const broken = zone();
+    broken.dns!['example.com']!.SOA = 'SERVFAIL';
+    const other = await runModule(dnsModule, 'example.com', broken, opts);
+    expect(other.result('dns.dnssec').outcome).toBe('servfail');
   });
 });
 
