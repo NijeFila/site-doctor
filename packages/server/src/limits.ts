@@ -54,6 +54,8 @@ export class Semaphore {
   constructor(
     private readonly max: number,
     private readonly maxQueued: number,
+    /** How long a request may wait for a slot before it is refused. */
+    private readonly maxWaitMs = 30_000,
   ) {}
 
   async acquire(signal: AbortSignal): Promise<() => void> {
@@ -63,15 +65,20 @@ export class Semaphore {
     }
     if (this.waiting.length >= this.maxQueued) throw new QueueFullError();
     await new Promise<void>((resolve, reject) => {
+      const leave = (error: Error) => {
+        const index = this.waiting.indexOf(entry);
+        if (index !== -1) this.waiting.splice(index, 1);
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      };
       const entry = () => {
+        clearTimeout(timer);
         signal.removeEventListener('abort', onAbort);
         resolve();
       };
-      const onAbort = () => {
-        const index = this.waiting.indexOf(entry);
-        if (index !== -1) this.waiting.splice(index, 1);
-        reject(new DOMException('Aborted', 'AbortError'));
-      };
+      const onAbort = () => leave(new DOMException('Aborted', 'AbortError'));
+      const timer = setTimeout(() => leave(new QueueFullError()), this.maxWaitMs);
       this.waiting.push(entry);
       signal.addEventListener('abort', onAbort, { once: true });
     });
@@ -93,4 +100,23 @@ export class Semaphore {
       else next();
     };
   }
+}
+
+/**
+ * The key per-client limits are counted under. An IPv6 user typically controls a whole /64
+ * (often more), so counting single addresses would let one client appear as billions.
+ */
+export function clientKey(ip: string): string {
+  const address = ip.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '');
+  if (!address.includes(':')) return address;
+  const [head = '', tail = ''] = address.toLowerCase().split('::');
+  const left = head === '' ? [] : head.split(':');
+  const right = tail === '' ? [] : tail.split(':');
+  const groups = address.includes('::')
+    ? [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+    : left;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ''))
+    .join(':')}::/64`;
 }

@@ -18,6 +18,13 @@ export interface AppDeps {
   config: ServerConfig;
   db: Database;
   adapter: NetworkAdapter;
+  /**
+   * Adapter for monitoring probes. Give monitoring its own, without a circuit breaker or
+   * per-host rate limit: shared with public scans, a breaker opened by failures (or by
+   * strangers scanning the same host) would turn a real outage into "unknown". Defaults to
+   * `adapter`.
+   */
+  monitorAdapter?: NetworkAdapter;
   integration?: HostingIntegration;
   /** Overrides for tests. */
   now?: () => number;
@@ -25,6 +32,8 @@ export interface AppDeps {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Random delay added to each monitor's next run, to spread probes out. */
   jitter?: (intervalMs: number) => number;
+  /** Overall time one monitoring probe may take. For tests. */
+  probeDeadlineMs?: number;
   logger?: boolean;
 }
 
@@ -76,10 +85,16 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   let runner: MonitorRunner | null = null;
   if (config.monitoring.enabled) {
     const store = new MonitorStore(db, now);
-    registerMonitorRoutes(app, { config, store, now });
+    registerMonitorRoutes(app, {
+      config,
+      store,
+      now,
+      onIncidentClosed: (monitor, incident) =>
+        runner?.incidentClosedByEdit(monitor, incident) ?? Promise.resolve(),
+    });
     runner = new MonitorRunner({
       store,
-      adapter,
+      adapter: deps.monitorAdapter ?? adapter,
       integration: deps.integration,
       sendWebhook:
         deps.sendWebhook ??
@@ -96,6 +111,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
       now,
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
       ...(deps.jitter === undefined ? {} : { jitter: deps.jitter }),
+      ...(deps.probeDeadlineMs === undefined ? {} : { probeDeadlineMs: deps.probeDeadlineMs }),
       log: (message, details) => app.log.warn(details ?? {}, message),
     });
   }

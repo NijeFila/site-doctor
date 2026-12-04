@@ -141,6 +141,37 @@ describe('scan API', () => {
       payload: { before, after: { schema: 'x' } },
     });
     expect(invalid.statusCode).toBe(400);
+
+    // A crafted file far beyond what a real snapshot holds is refused before comparing.
+    const bloated = structuredClone(after);
+    bloated.dns['example.com'].TXT = {
+      state: 'answer',
+      values: Array.from({ length: 5000 }, (_, i) => `v${i}`),
+      ttl: 300,
+    };
+    const refused = await server.app.inject({
+      method: 'POST',
+      url: '/api/compare',
+      payload: { before, after: bloated },
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ error: 'invalid_snapshot' });
+  });
+
+  it('counts one IPv6 /64 as one client', async () => {
+    server = await testServer({ SITE_DOCTOR_SCANS_PER_HOUR: '1' });
+    const scanFrom = (ip: string, target: string) =>
+      server!.app.inject({
+        method: 'POST',
+        url: '/api/scans',
+        remoteAddress: ip,
+        payload: { target, checks: ['http.reachability'] },
+      });
+    expect((await scanFrom('2001:db8:5:6::1', 'example.com')).statusCode).toBe(200);
+    const sameNetwork = await scanFrom('2001:db8:5:6:a:b:c:d', 'example.org');
+    expect(sameNetwork.statusCode).toBe(429);
+    expect(sameNetwork.json()).toMatchObject({ error: 'rate_limited' });
+    expect((await scanFrom('2001:db8:5:7::1', 'example.org')).statusCode).toBe(200);
   });
 });
 

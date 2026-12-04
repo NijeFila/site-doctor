@@ -37,6 +37,17 @@ export function validateWebhookUrl(raw: string): string {
   return url.toString();
 }
 
+function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error('The webhook host could not be resolved in time.')),
+      ms,
+    );
+  });
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+}
+
 export interface WebhookRequest {
   url: string;
   secret: string;
@@ -59,7 +70,13 @@ export function createWebhookSender(options: {
   const timeoutMs = options.timeoutMs ?? 10_000;
   return async ({ url, secret, event, body }) => {
     const target = new URL(validateWebhookUrl(url));
-    const resolved = await lookup(target.hostname, { all: true, verbatim: true });
+    // One deadline for the whole delivery: lookup, connect, request and response. The socket
+    // timeout alone is an idle timeout, which a receiver that trickles bytes never triggers.
+    const deadline = Date.now() + timeoutMs;
+    const resolved = await withDeadline(
+      lookup(target.hostname, { all: true, verbatim: true }),
+      timeoutMs,
+    );
     if (resolved.length === 0) throw new Error('The webhook host has no address.');
     for (const entry of resolved) {
       const verdict = checkAddress(entry.address, options.exceptions);
@@ -106,6 +123,11 @@ export function createWebhookSender(options: {
       req.on('timeout', () =>
         req.destroy(new Error('The webhook receiver did not answer in time.')),
       );
+      const overall = setTimeout(
+        () => req.destroy(new Error('The webhook delivery took too long.')),
+        Math.max(0, deadline - Date.now()),
+      );
+      req.on('close', () => clearTimeout(overall));
       req.on('error', reject);
       req.end(body);
     });

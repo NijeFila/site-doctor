@@ -2,7 +2,13 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { parseTarget, TargetError } from '@site-doctor/core';
 import type { ServerConfig } from '../config.js';
 import { summarize } from '../monitoring/state.js';
-import type { MonitorInput, MonitorStore, ProbeRecord } from '../monitoring/store.js';
+import type {
+  Incident,
+  Monitor,
+  MonitorInput,
+  MonitorStore,
+  ProbeRecord,
+} from '../monitoring/store.js';
 import { validateWebhookUrl, WebhookUrlError } from '../monitoring/webhooks.js';
 import { requireAdmin, sendError } from './security.js';
 
@@ -62,7 +68,13 @@ export function probesCsv(probes: ProbeRecord[]): string {
 
 export function registerMonitorRoutes(
   app: FastifyInstance,
-  deps: { config: ServerConfig; store: MonitorStore; now?: () => number },
+  deps: {
+    config: ServerConfig;
+    store: MonitorStore;
+    now?: () => number;
+    /** Announces an incident closed by an edit (the runner sends the webhook). */
+    onIncidentClosed?: (monitor: Monitor, incident: Incident) => Promise<void>;
+  },
 ): void {
   const { config, store } = deps;
   const now = deps.now ?? Date.now;
@@ -191,7 +203,12 @@ export function registerMonitorRoutes(
       const input = validate(request.body as Partial<MonitorInput>, reply);
       if (input === null) return reply;
       const updated = store.update(id, input);
-      return updated === null ? sendError(reply, 404, 'not_found', 'No such monitor.') : updated;
+      if (updated === null) return sendError(reply, 404, 'not_found', 'No such monitor.');
+      // The old site's incident ends with the change; receivers must hear about it, or they
+      // would keep it open forever.
+      if (updated.closedIncident !== null)
+        await deps.onIncidentClosed?.(updated.previous, updated.closedIncident);
+      return { monitor: updated.monitor, webhookSecret: updated.webhookSecret };
     },
   );
 

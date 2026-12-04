@@ -21,10 +21,13 @@ export interface RunnerOptions {
   log?: (message: string, details?: Record<string, unknown>) => void;
   /** Probes running at once. */
   concurrency?: number;
+  /** Overall time one probe attempt may take, redirects included. */
+  probeDeadlineMs?: number;
 }
 
 const DAY = 86_400_000;
 const CERT_CHECK_EVERY = 6 * 3_600_000;
+const PROBE_DEADLINE_MS = 30_000;
 const CERT_WARN_DAYS = 14;
 /** Delivery retry delays; after the last one the delivery is given up. */
 const WEBHOOK_BACKOFF_MS = [60_000, 300_000, 1_800_000, 7_200_000];
@@ -52,7 +55,9 @@ export class MonitorRunner {
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly controller = new AbortController();
   private timer: ReturnType<typeof setInterval> | undefined;
-  private ticking = false;
+  /** Monitors with a probe in progress; a slow one never blocks the others. */
+  private readonly running = new Set<string>();
+  private delivering = false;
   private lastPrune = 0;
   private canaryCache: { at: number; healthy: boolean } | null = null;
 
@@ -72,33 +77,42 @@ export class MonitorRunner {
     this.controller.abort();
   }
 
-  /** One scheduling round. Public for tests; overlapping calls are skipped. */
+  /**
+   * One scheduling round: starts every due monitor that is not already running, up to the
+   * concurrency limit, and sends due webhooks. Rounds do not wait for each other, so one slow
+   * site or webhook receiver cannot hold up the rest. The returned promise settles when the
+   * work started by this round is done (tests await it; the timer does not).
+   */
   async tick(): Promise<void> {
-    if (this.ticking || this.controller.signal.aborted) return;
-    this.ticking = true;
-    try {
-      const jitter =
-        this.options.jitter ??
-        ((interval: number) => Math.floor(Math.random() * Math.min(interval * 0.1, 10_000)));
-      const due = this.options.store.claimDue(this.options.concurrency ?? 8, jitter);
-      await Promise.all(
-        due.map((monitor) =>
-          this.runMonitor(monitor).catch((error: unknown) =>
-            this.log('monitor run failed', { monitor: monitor.id, error: String(error) }),
-          ),
-        ),
-      );
-      await this.deliverPending();
-      if (this.now() - this.lastPrune > 3_600_000) this.prune();
-    } finally {
-      this.ticking = false;
-    }
+    if (this.controller.signal.aborted) return;
+    const jitter =
+      this.options.jitter ??
+      ((interval: number) => Math.floor(Math.random() * Math.min(interval * 0.1, 10_000)));
+    const free = (this.options.concurrency ?? 8) - this.running.size;
+    const due = free > 0 ? this.options.store.claimDue(free, jitter, this.running) : [];
+    const runs = due.map(async (monitor) => {
+      this.running.add(monitor.id);
+      try {
+        await this.runMonitor(monitor);
+      } catch (error) {
+        this.log('monitor run failed', { monitor: monitor.id, error: String(error) });
+      } finally {
+        this.running.delete(monitor.id);
+      }
+    });
+    await Promise.all(runs);
+    await this.deliverPending();
+    if (this.now() - this.lastPrune > 3_600_000) this.prune();
   }
 
-  async runMonitor(monitor: Monitor): Promise<void> {
+  async runMonitor(claimed: Monitor): Promise<void> {
     const signal = this.controller.signal;
-    const { result, attempts } = await this.probeWithRetry(monitor.url, signal);
+    const { result, attempts } = await this.probeWithRetry(claimed.url, signal);
     if (signal.aborted) return;
+    // The monitor may have been edited or deleted while the probe ran (it can take minutes).
+    // A result for an old URL must not land on the new one.
+    const monitor = this.options.store.get(claimed.id);
+    if (monitor === null || monitor.url !== claimed.url) return;
     const at = this.now();
     const maintenance = this.options.store.inMaintenance(monitor.id, at);
     const next = advance(monitor, result.outcome, maintenance, monitor);
@@ -125,11 +139,26 @@ export class MonitorRunner {
     signal: AbortSignal,
   ): Promise<{ result: ProbeResult; attempts: number }> {
     const clock = () => new Date(this.now());
-    const first = await probeOnce(this.options.adapter, url, signal, clock);
+    // Each attempt has its own overall deadline, redirects included. Running out of it is the
+    // site's slowness (a chain of slow redirects), not ours, so it counts as down.
+    const attempt = async (): Promise<ProbeResult> => {
+      const deadline = AbortSignal.timeout(this.options.probeDeadlineMs ?? PROBE_DEADLINE_MS);
+      const result = await probeOnce(
+        this.options.adapter,
+        url,
+        AbortSignal.any([signal, deadline]),
+        clock,
+      );
+      if (deadline.aborted && !signal.aborted && result.outcome === 'unknown') {
+        return { ...result, outcome: 'down', error: 'timeout:probe-deadline' };
+      }
+      return result;
+    };
+    const first = await attempt();
     if (first.outcome !== 'down') return { result: first, attempts: 1 };
     await this.sleep(this.options.retryDelayMs, signal);
     if (signal.aborted) return { result: first, attempts: 1 };
-    const second = await probeOnce(this.options.adapter, url, signal, clock);
+    const second = await attempt();
     if (second.outcome !== 'down') return { result: second, attempts: 2 };
     if (!(await this.canary(signal))) {
       return {
@@ -178,6 +207,11 @@ export class MonitorRunner {
     }
   }
 
+  /** An incident closed because the monitor's URL was changed. */
+  async incidentClosedByEdit(monitor: Monitor, incident: Incident): Promise<void> {
+    await this.emit('incident.resolved', monitor, this.now(), { incident });
+  }
+
   private async emit(
     event: MonitorEventName,
     monitor: Monitor,
@@ -214,6 +248,16 @@ export class MonitorRunner {
 
   /** Sends queued webhook deliveries, oldest first, with backoff on failure. */
   async deliverPending(): Promise<void> {
+    if (this.delivering) return;
+    this.delivering = true;
+    try {
+      await this.deliverDue();
+    } finally {
+      this.delivering = false;
+    }
+  }
+
+  private async deliverDue(): Promise<void> {
     const now = this.now();
     const rows = this.options.store.db
       .prepare(

@@ -6,8 +6,6 @@ import { comparisonMessages } from './messages.js';
 import {
   COMPARISON_SCHEMA,
   COMPARISON_SCHEMA_VERSION,
-  SNAPSHOT_SCHEMA,
-  SNAPSHOT_SCHEMA_VERSION,
   type Change,
   type ChangeClass,
   type ChecklistItem,
@@ -75,6 +73,12 @@ class Collector {
       summary: renderText(text, { subject, before: before ?? '', after: after ?? '' }) ?? code,
     });
   }
+}
+
+/** Items of `list` absent from `other`. Linear: snapshot files come from users. */
+function missingFrom(list: readonly string[], other: readonly string[]): string[] {
+  const present = new Set(other);
+  return list.filter((item) => !present.has(item));
 }
 
 const joined = (o: DnsObservation | undefined) =>
@@ -218,8 +222,8 @@ function compareDns(before: Snapshot, after: Snapshot, out: Collector): void {
           );
         const otherBefore = b.values.filter((v) => !isSpf(unquote(v)));
         const otherAfter = a.values.filter((v) => !isSpf(unquote(v)));
-        const removed = otherBefore.filter((v) => !otherAfter.includes(v));
-        const added = otherAfter.filter((v) => !otherBefore.includes(v));
+        const removed = missingFrom(otherBefore, otherAfter);
+        const added = missingFrom(otherAfter, otherBefore);
         if (removed.length > 0)
           out.add('dns.txt-removed', 'dns', 'dangerous', 'medium', name, removed.join(', '), null);
         if (added.length > 0)
@@ -471,7 +475,7 @@ function comparePages(before: Snapshot, after: Snapshot, out: Collector): Compar
     if (b.h1 !== a.h1)
       out.add('page.h1-changed', 'page', 'informational', 'info', subject, b.h1, a.h1, 'content');
     if (b.hreflang.join('\n') !== a.hreflang.join('\n')) {
-      const lost = b.hreflang.some((h) => !a.hreflang.includes(h));
+      const lost = missingFrom(b.hreflang, a.hreflang).length > 0;
       out.add(
         'page.hreflang-changed',
         'page',
@@ -541,7 +545,7 @@ function compareTls(before: Snapshot, after: Snapshot, out: Collector, now: Date
     out.add('tls.untrusted', 'tls', 'regression', 'critical', subject, null, null);
   if (b.hostnameMatches === true && a.hostnameMatches === false)
     out.add('tls.hostname', 'tls', 'regression', 'critical', subject, null, null);
-  const lostNames = b.subjectAltNames.filter((n) => !a.subjectAltNames.includes(n));
+  const lostNames = missingFrom(b.subjectAltNames, a.subjectAltNames);
   if (lostNames.length > 0)
     out.add(
       'tls.names-removed',
@@ -592,7 +596,7 @@ function compareRobots(before: Snapshot, after: Snapshot, out: Collector): void 
   }
   if (b.googlebotRootAllowed === false && a.googlebotRootAllowed === true)
     out.add('robots.unblocked', 'robots', 'improvement', 'info', 'robots.txt', null, null);
-  for (const sitemap of b.sitemaps.filter((s) => !a.sitemaps.includes(s))) {
+  for (const sitemap of missingFrom(b.sitemaps, a.sitemaps)) {
     out.add('robots.sitemap-removed', 'robots', 'regression', 'low', 'robots.txt', sitemap, null);
   }
 }
@@ -766,17 +770,4 @@ export function compareSnapshots(
     coverage,
     ...checklists(before, after, changes, locale, now),
   };
-}
-
-/** Validates the outer shape of a parsed snapshot file before comparing. */
-export function isSnapshot(value: unknown): value is Snapshot {
-  if (typeof value !== 'object' || value === null) return false;
-  const record = value as Record<string, unknown>;
-  return (
-    record.schema === SNAPSHOT_SCHEMA &&
-    record.schemaVersion === SNAPSHOT_SCHEMA_VERSION &&
-    typeof record.target === 'object' &&
-    Array.isArray(record.pages) &&
-    typeof record.dns === 'object'
-  );
 }

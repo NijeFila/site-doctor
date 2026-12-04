@@ -12,6 +12,7 @@ import {
   registrableDomain,
   scan,
   SnapshotMismatchError,
+  SnapshotTimeoutError,
   takeSnapshot,
   TargetError,
   unknownSelections,
@@ -25,7 +26,7 @@ import {
 } from '@site-doctor/core';
 import type { ServerConfig } from '../config.js';
 import type { HostingIntegration } from '../integration.js';
-import { QueueFullError, Semaphore, WindowCounter } from '../limits.js';
+import { clientKey, QueueFullError, Semaphore, WindowCounter } from '../limits.js';
 import type { ReportStore } from '../reports.js';
 import { requireAdmin, sendError } from './security.js';
 
@@ -136,9 +137,12 @@ class ScanAdmission {
 /** Aborts when the client goes away before the response is finished. */
 function disconnectSignal(reply: FastifyReply): AbortSignal {
   const controller = new AbortController();
-  reply.raw.on('close', () => {
+  const onClose = () => {
     if (!reply.raw.writableFinished) controller.abort();
-  });
+  };
+  reply.raw.on('close', onClose);
+  // A pipelined request queued behind another never sees its response close; the socket does.
+  reply.raw.socket?.once('close', onClose);
   return controller.signal;
 }
 
@@ -179,7 +183,7 @@ export function registerScanRoutes(app: FastifyInstance, deps: ScanRouteDeps): v
       const unknown = unknownSelections(builtinRegistry.checks, body.checks ?? []);
       if (unknown.length > 0)
         return sendError(reply, 400, 'unknown_checks', `Unknown checks: ${unknown.join(', ')}`);
-      const refused = admission.check(request.ip, target.domain);
+      const refused = admission.check(clientKey(request.ip), target.domain);
       if (refused !== null)
         return sendError(reply, refused.status, refused.code, refused.message, refused.retryAfter);
 
@@ -268,7 +272,7 @@ export function registerScanRoutes(app: FastifyInstance, deps: ScanRouteDeps): v
         if (error instanceof TargetError) return sendError(reply, 400, error.code, error.message);
         throw error;
       }
-      const refused = admission.check(request.ip, domain);
+      const refused = admission.check(clientKey(request.ip), domain);
       if (refused !== null)
         return sendError(reply, refused.status, refused.code, refused.message, refused.retryAfter);
       const signal = disconnectSignal(reply);
@@ -287,6 +291,11 @@ export function registerScanRoutes(app: FastifyInstance, deps: ScanRouteDeps): v
           ...(body.label === undefined ? {} : { label: body.label }),
           signal,
         });
+      } catch (error) {
+        if (error instanceof SnapshotTimeoutError)
+          return sendError(reply, 504, 'timeout', error.message);
+        if (signal.aborted) return sendError(reply, 499, 'cancelled', 'The request was cancelled.');
+        throw error;
       } finally {
         release();
       }
@@ -297,7 +306,7 @@ export function registerScanRoutes(app: FastifyInstance, deps: ScanRouteDeps): v
     '/api/compare',
     { schema: { body: COMPARE_BODY }, bodyLimit: 8 * 1024 * 1024 },
     async (request, reply) => {
-      const wait = compareLimit.take(request.ip);
+      const wait = compareLimit.take(clientKey(request.ip));
       if (wait > 0)
         return sendError(
           reply,

@@ -1,5 +1,5 @@
 import type { ChangeClass, Comparison } from '../snapshot/types.js';
-import { escapeHtml } from './report.js';
+import { escapeHtml, mdEscape } from './report.js';
 import { formatStrings } from './strings.js';
 
 const CLASS_ORDER: ChangeClass[] = [
@@ -10,6 +10,10 @@ const CLASS_ORDER: ChangeClass[] = [
   'informational',
   'improvement',
 ];
+
+/** A TTL as text; anything that is not a finite number (a hand-edited file) is left out. */
+const ttlText = (ttl: unknown) =>
+  typeof ttl === 'number' && Number.isFinite(ttl) ? String(ttl) : '';
 
 function grouped(comparison: Comparison) {
   return CLASS_ORDER.map((cls) => ({
@@ -47,7 +51,9 @@ export function formatComparisonText(comparison: Comparison): string {
     lines.push(`  [${s.checklistStates[item.state] ?? item.state}] ${item.text}`);
   lines.push('', s.rollback);
   for (const record of comparison.rollback)
-    lines.push(`  ${record.name} ${record.ttl ?? ''} ${record.type} ${record.values.join(' | ')}`);
+    lines.push(
+      `  ${record.name} ${ttlText(record.ttl)} ${record.type} ${record.values.join(' | ')}`,
+    );
   if (comparison.coverage.onlyBefore.length > 0)
     lines.push('', `${s.coverageOnlyBefore}: ${comparison.coverage.onlyBefore.join(', ')}`);
   return lines.join('\n');
@@ -56,30 +62,37 @@ export function formatComparisonText(comparison: Comparison): string {
 export function formatComparisonMarkdown(comparison: Comparison): string {
   const s = formatStrings[comparison.locale];
   const [title, ...meta] = header(comparison);
-  const out = [`# ${title ?? ''}`, '', ...meta.map((m) => `- ${m}`), ''];
+  const out = [`# ${mdEscape(title ?? '')}`, '', ...meta.map((m) => `- ${mdEscape(m)}`), ''];
   for (const { cls, changes } of grouped(comparison)) {
-    out.push(`## ${s.changeClasses[cls] ?? cls}`, '', ...changes.map((c) => `- ${c.summary}`), '');
+    out.push(
+      `## ${s.changeClasses[cls] ?? cls}`,
+      '',
+      ...changes.map((c) => `- ${mdEscape(c.summary)}`),
+      '',
+    );
   }
   out.push(
     `## ${s.migrationChecklist}`,
     '',
     ...comparison.migrationChecklist.map(
       (i) =>
-        `- [${i.state === 'ok' ? 'x' : ' '}] ${i.text} (${s.checklistStates[i.state] ?? i.state})`,
+        `- [${i.state === 'ok' ? 'x' : ' '}] ${mdEscape(i.text)} (${s.checklistStates[i.state] ?? i.state})`,
     ),
     '',
   );
   out.push(
     `## ${s.dnsChecklist}`,
     '',
-    ...comparison.dnsChecklist.map((i) => `- [${i.state === 'ok' ? 'x' : ' '}] ${i.text}`),
+    ...comparison.dnsChecklist.map(
+      (i) => `- [${i.state === 'ok' ? 'x' : ' '}] ${mdEscape(i.text)}`,
+    ),
     '',
   );
   out.push(`## ${s.rollback}`, '', '| Name | TTL | Type | Value |', '| --- | --- | --- | --- |');
   out.push(
     ...comparison.rollback.map(
       (r) =>
-        `| ${r.name} | ${r.ttl ?? ''} | ${r.type} | ${r.values.join('<br>').replace(/\|/g, '\\|')} |`,
+        `| ${mdEscape(r.name)} | ${ttlText(r.ttl)} | ${mdEscape(r.type)} | ${r.values.map(mdEscape).join('<br>')} |`,
     ),
   );
   return out.join('\n');
@@ -101,7 +114,7 @@ export function formatComparisonHtml(comparison: Comparison): string {
   const rollback = `<table><thead><tr><th>Name</th><th>TTL</th><th>Type</th><th>Value</th></tr></thead><tbody>${comparison.rollback
     .map(
       (r) =>
-        `<tr><td>${escapeHtml(r.name)}</td><td>${r.ttl ?? ''}</td><td>${r.type}</td><td>${escapeHtml(r.values.join(' | '))}</td></tr>`,
+        `<tr><td>${escapeHtml(r.name)}</td><td>${ttlText(r.ttl)}</td><td>${escapeHtml(r.type)}</td><td>${escapeHtml(r.values.join(' | '))}</td></tr>`,
     )
     .join('')}</tbody></table>`;
   return `<!doctype html><html lang="${comparison.locale === 'sr' ? 'sr-Latn' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">

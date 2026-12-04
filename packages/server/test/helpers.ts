@@ -1,8 +1,15 @@
+import type { NetworkAdapter } from '@site-doctor/core';
 import { loadConfig, type ServerConfig } from '../src/config.js';
-import { buildApp, type App } from '../src/app.js';
+import { buildApp, type App, type AppDeps } from '../src/app.js';
 import { openDatabase } from '../src/db.js';
 import type { WebhookRequest } from '../src/monitoring/webhooks.js';
-import { cert, fakeNet, rr, type FakeSite } from '../../core/test/helpers/fake-net.js';
+import {
+  cert,
+  fakeNet,
+  rr,
+  type FakeNet,
+  type FakeSite,
+} from '../../core/test/helpers/fake-net.js';
 
 export const TOKEN = 'test-token-0123456789abcdef0123456789abcdef';
 
@@ -31,6 +38,9 @@ export function healthySite(): FakeSite {
 
 export interface TestServer extends App {
   site: FakeSite;
+  /** The adapter scans use. Monitoring has its own, `monitorNet`. */
+  scanNet: FakeNet;
+  monitorNet: FakeNet;
   clock: { now: number };
   webhooks: WebhookRequest[];
   failWebhooks: { value: boolean };
@@ -39,6 +49,10 @@ export interface TestServer extends App {
 export async function testServer(
   env: Record<string, string> = {},
   site: FakeSite = healthySite(),
+  extra: { monitorAdapter?: (net: FakeNet) => NetworkAdapter } & Pick<
+    AppDeps,
+    'probeDeadlineMs'
+  > = {},
 ): Promise<TestServer> {
   const config: ServerConfig = loadConfig({
     SITE_DOCTOR_ADMIN_TOKEN: TOKEN,
@@ -48,10 +62,14 @@ export async function testServer(
   const clock = { now: Date.parse('2026-12-04T12:00:00Z') };
   const webhooks: WebhookRequest[] = [];
   const failWebhooks = { value: false };
+  const scanNet = fakeNet(site);
+  const monitorNet = fakeNet(site);
   const app = await buildApp({
     config,
     db: openDatabase(':memory:'),
-    adapter: fakeNet(site),
+    adapter: scanNet,
+    monitorAdapter: extra.monitorAdapter?.(monitorNet) ?? monitorNet,
+    ...(extra.probeDeadlineMs === undefined ? {} : { probeDeadlineMs: extra.probeDeadlineMs }),
     now: () => clock.now,
     logger: false,
     sleep: async () => undefined,
@@ -61,7 +79,7 @@ export async function testServer(
       webhooks.push(request);
     },
   });
-  return { ...app, site, clock, webhooks, failWebhooks };
+  return { ...app, site, scanNet, monitorNet, clock, webhooks, failWebhooks };
 }
 
 export const auth = { authorization: `Bearer ${TOKEN}` };

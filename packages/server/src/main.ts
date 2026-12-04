@@ -18,11 +18,18 @@ export async function start(): Promise<void> {
   }
   const db = openDatabase(config.dataDir);
   const adapter = createNodeAdapter({ vantage: config.vantage, performance: config.performance });
-  const { app, runner } = await buildApp({ config, db, adapter });
+  // Probes must see every failure as it is; see AppDeps.monitorAdapter.
+  const monitorAdapter = createNodeAdapter({
+    vantage: config.vantage,
+    circuitBreaker: { failureThreshold: Number.MAX_SAFE_INTEGER },
+    limits: { perHostPerMinute: 10_000 },
+  });
+  const { app, runner } = await buildApp({ config, db, adapter, monitorAdapter });
 
   const shutdown = async () => {
     await app.close();
     adapter.close();
+    monitorAdapter.close();
     db.close();
   };
   process.once('SIGTERM', () => void shutdown());

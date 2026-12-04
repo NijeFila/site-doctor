@@ -99,8 +99,9 @@ export function formatReportText(report: Report, options: TextOptions = {}): str
   return lines.join('\n');
 }
 
-function mdEscape(text: string): string {
-  return text.replace(/([\\`*_[\]|<>])/g, '\\$1');
+/** Escapes Markdown syntax and raw HTML; line breaks become spaces so a value stays on its line. */
+export function mdEscape(text: string): string {
+  return text.replace(/\r?\n/g, ' ').replace(/([\\`*_[\]|<>])/g, '\\$1');
 }
 
 function mdEvidence(item: Evidence): string {

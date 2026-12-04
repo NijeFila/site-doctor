@@ -34,6 +34,16 @@ export interface SnapshotOptions {
 }
 
 export const MAX_SNAPSHOT_URLS = 25;
+const PAGE_CONCURRENCY = 3;
+
+/** The snapshot did not finish within its time limit; nothing usable was produced. */
+export class SnapshotTimeoutError extends Error {
+  readonly code = 'timeout';
+  constructor(readonly timeoutMs: number) {
+    super(`The snapshot did not finish within ${Math.round(timeoutMs / 1000)} seconds.`);
+    this.name = 'SnapshotTimeoutError';
+  }
+}
 
 async function sha256(bytes: Uint8Array): Promise<string> {
   // A copy gives an ArrayBuffer-backed view, which every runtime's digest() accepts.
@@ -189,7 +199,24 @@ export async function takeSnapshot(
   const selectors = [
     ...new Set((options.dkimSelectors ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean)),
   ].slice(0, 5);
-  const limits = { ...DEFAULT_LIMITS, maxRequests: 120, ...options.limits };
+  const limits = {
+    ...DEFAULT_LIMITS,
+    maxRequests: 120,
+    totalTimeoutMs: 90_000,
+    ...options.limits,
+  };
+  // The whole snapshot has one deadline, like a scan. Without it a slow site could keep a
+  // server slot busy for as long as its pages times the per-request timeout.
+  const deadline = AbortSignal.timeout(limits.totalTimeoutMs);
+  const signal =
+    options.signal === undefined ? deadline : AbortSignal.any([options.signal, deadline]);
+  // A snapshot cut short would compare as a list of failures that never happened, so it is
+  // abandoned as a whole, checked after each stage.
+  const stopIfCut = () => {
+    if (options.signal?.aborted === true)
+      throw new DOMException('The snapshot was cancelled.', 'AbortError');
+    if (deadline.aborted) throw new SnapshotTimeoutError(limits.totalTimeoutMs);
+  };
   const ctx = new ScanContext(
     target,
     net,
@@ -202,7 +229,7 @@ export async function takeSnapshot(
       publicResolvers: DEFAULT_PUBLIC_RESOLVERS,
       limits,
     },
-    options.signal ?? new AbortController().signal,
+    signal,
     clock,
   );
 
@@ -237,6 +264,7 @@ export async function takeSnapshot(
       (dns[name] ??= {})[type] = observation;
     }),
   );
+  stopIfCut();
 
   const start = target.url.toString();
   const extra = (options.urls ?? [])
@@ -252,14 +280,26 @@ export async function takeSnapshot(
         u !== null && registrableDomain(new URL(u).hostname) === registrableDomain(hostname),
     );
   const urls = [...new Set([start, ...extra])].slice(0, MAX_SNAPSHOT_URLS + 1);
+  // A few pages at a time: quicker than one by one, still gentle on the site.
   const pages: PageObservation[] = [];
-  for (const url of urls) pages.push(await observePage(ctx, url));
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(PAGE_CONCURRENCY, urls.length) }, async () => {
+      while (next < urls.length) {
+        const index = next++;
+        pages[index] = await observePage(ctx, urls[index] as string);
+      }
+    }),
+  );
+  stopIfCut();
 
   const startFinal = pages[0]?.finalUrl ?? start;
   const [tls, robots] = await Promise.all([
     observeTls(ctx),
     observeRobots(ctx, new URL(startFinal).origin),
   ]);
+  stopIfCut();
+
   const description = net.describe();
   const environment: Snapshot['environment'] = {
     vantage: description.vantage,

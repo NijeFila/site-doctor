@@ -122,7 +122,7 @@ function TokenForm({ onToken }: { onToken: (token: string) => void }) {
           <input
             id="token"
             type="password"
-            autoComplete="current-password"
+            autoComplete="off"
             value={value}
             onInput={(e) => setValue(e.currentTarget.value)}
             aria-describedby="token-hint"
@@ -337,10 +337,12 @@ function MonitorDetail({ token, id }: { token: string; id: string }) {
   const [event, setEvent] = useState({ kind: 'deployment', note: '' });
   const [range] = useState(() => ({ to: Date.now(), from: Date.now() - 7 * 86_400_000 }));
 
+  const base = `/api/monitors/${encodeURIComponent(id)}`;
+
   const load = useCallback(() => {
     Promise.all([
-      request<Detail>(`/api/monitors/${id}`, { token }),
-      request<History>(`/api/monitors/${id}/history?from=${range.from}&to=${range.to}`, { token }),
+      request<Detail>(base, { token }),
+      request<History>(`${base}/history?from=${range.from}&to=${range.to}`, { token }),
     ])
       .then(([d, h]) => {
         setDetail(d);
@@ -349,7 +351,7 @@ function MonitorDetail({ token, id }: { token: string; id: string }) {
       .catch((e: unknown) =>
         setError(e instanceof ApiError && e.status === 404 ? t.report.notFound : t.common.error),
       );
-  }, [id, token, range, t]);
+  }, [base, token, range, t]);
   useEffect(load, [load]);
 
   if (error !== null) return <p class="notice notice-warn">{error}</p>;
@@ -358,7 +360,7 @@ function MonitorDetail({ token, id }: { token: string; id: string }) {
 
   const addWindow = async (e: Event) => {
     e.preventDefault();
-    await request(`/api/monitors/${id}/maintenance`, {
+    await request(`${base}/maintenance`, {
       method: 'POST',
       token,
       body: JSON.stringify({
@@ -372,7 +374,7 @@ function MonitorDetail({ token, id }: { token: string; id: string }) {
   };
   const addEvent = async (e: Event) => {
     e.preventDefault();
-    await request(`/api/monitors/${id}/events`, {
+    await request(`${base}/events`, {
       method: 'POST',
       token,
       body: JSON.stringify({ kind: event.kind, ...(event.note ? { note: event.note } : {}) }),
@@ -381,15 +383,14 @@ function MonitorDetail({ token, id }: { token: string; id: string }) {
     load();
   };
   const exportCsv = async () => {
-    const response = await fetch(
-      `/api/monitors/${id}/export?format=csv&from=${range.from}&to=${range.to}`,
-      { headers: { authorization: `Bearer ${token}` } },
-    );
+    const response = await fetch(`${base}/export?format=csv&from=${range.from}&to=${range.to}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
     if (response.ok) download(`monitor-${id}.csv`, await response.blob());
   };
   const remove = async () => {
     if (!confirm(t.monitoring.confirmDelete)) return;
-    await request(`/api/monitors/${id}`, { method: 'DELETE', token });
+    await request(base, { method: 'DELETE', token });
     location.hash = href('monitoring');
   };
 

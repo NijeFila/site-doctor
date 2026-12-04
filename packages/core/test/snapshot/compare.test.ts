@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { formatComparisonHtml, formatComparisonMarkdown } from '../../src/format/comparison.js';
+import { NetError, type NetworkAdapter } from '../../src/net/types.js';
 import {
   compareSnapshots,
   isSnapshot,
+  SNAPSHOT_LIMITS,
   SnapshotMismatchError,
+  SnapshotTimeoutError,
   takeSnapshot,
   type Snapshot,
 } from '../../src/snapshot/index.js';
@@ -218,5 +222,98 @@ describe('comparing snapshots', () => {
     );
     const other = await takeSnapshot('example.org', fakeNet({}), { now: () => NOW });
     expect(() => compareSnapshots(before, other)).toThrow(SnapshotMismatchError);
+  });
+});
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- these tests build deliberately malformed files */
+describe('snapshot files from users', () => {
+  it('rejects wrong types and sizes far beyond a real snapshot', async () => {
+    const good = JSON.parse(JSON.stringify(await snap(oldHost(), 'before'))) as Snapshot;
+    const variant = (change: (s: Record<string, any>) => void) => {
+      const copy = structuredClone(good) as unknown as Record<string, any>;
+      change(copy);
+      return isSnapshot(copy);
+    };
+    expect(variant(() => undefined)).toBe(true);
+    expect(variant((s) => (s.dns['example.com'].MX.ttl = '<img src=x onerror=alert(1)>'))).toBe(
+      false,
+    );
+    expect(variant((s) => (s.dns['example.com'].MX.values = [{ toString: 'x' }]))).toBe(false);
+    expect(variant((s) => (s.dns['example.com'].EVIL = s.dns['example.com'].MX))).toBe(false);
+    expect(
+      variant(
+        (s) =>
+          (s.dns['example.com'].TXT.values = Array.from(
+            { length: SNAPSHOT_LIMITS.valuesPerRecord + 1 },
+            (_, i) => `v${i}`,
+          )),
+      ),
+    ).toBe(false);
+    expect(
+      variant(
+        (s) => (s.pages = Array.from({ length: SNAPSHOT_LIMITS.pages + 1 }, () => s.pages[0])),
+      ),
+    ).toBe(false);
+    expect(variant((s) => (s.tls.subjectAltNames = 'example.com'))).toBe(false);
+    expect(
+      variant((s) => (s.environment.addressOverrides = { 'example.com': '203.0.113.1' })),
+    ).toBe(false);
+  });
+
+  it('compares large records in linear time', async () => {
+    const before = await snap(oldHost(), 'before');
+    const after = structuredClone(before);
+    const values = (offset: number) =>
+      Array.from({ length: SNAPSHOT_LIMITS.valuesPerRecord }, (_, i) => `token-${i + offset}`);
+    for (let n = 0; n < 50; n += 1) {
+      before.dns[`n${n}.example.com`] = { TXT: { state: 'answer', values: values(0), ttl: 300 } };
+      after.dns[`n${n}.example.com`] = { TXT: { state: 'answer', values: values(500), ttl: 300 } };
+    }
+    expect(isSnapshot(before) && isSnapshot(after)).toBe(true);
+    const started = performance.now();
+    const result = compareSnapshots(before, after);
+    // Quadratic diffing took seconds here; linear takes milliseconds. The bound is generous.
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(result.changes.length).toBeGreaterThan(0);
+  });
+});
+
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+describe('snapshot deadline', () => {
+  it('gives up as a whole instead of returning a snapshot full of timeouts', async () => {
+    const net = fakeNet(oldHost());
+    const slow: NetworkAdapter = {
+      ...net,
+      // Never answers; gives up only when aborted, as the real adapter does.
+      http: (request) =>
+        new Promise((_, reject) => {
+          const cancel = () => reject(new NetError('aborted', 'The request was cancelled.'));
+          if (request.signal?.aborted === true) cancel();
+          request.signal?.addEventListener('abort', cancel);
+        }),
+    };
+    await expect(
+      takeSnapshot('example.com', slow, { limits: { totalTimeoutMs: 30 }, now: () => NOW }),
+    ).rejects.toBeInstanceOf(SnapshotTimeoutError);
+  });
+});
+
+describe('comparison exports', () => {
+  it('escapes values taken from DNS and pages', async () => {
+    const hostile = oldHost();
+    hostile.dns!['example.com']!.TXT = [rr.txt('<img src=x onerror=alert(1)>')];
+    const before = await snap(hostile, '<b>before</b>');
+    const after = await snap(oldHost(), 'after');
+    const comparison = compareSnapshots(before, after);
+    const html = formatComparisonHtml(comparison);
+    expect(html).not.toMatch(/<img|<b>/);
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    const markdown = formatComparisonMarkdown(comparison);
+    expect(markdown).not.toMatch(/(^|[^\\])<img/m);
+    expect(markdown).toContain('\\<img src=x onerror=alert(1)\\>');
+    // A TTL that is not a number (a library caller passing its own data) is left out.
+    comparison.rollback[0]!.ttl = '<i>x</i>' as unknown as number;
+    expect(formatComparisonHtml(comparison)).not.toContain('<i>');
   });
 });

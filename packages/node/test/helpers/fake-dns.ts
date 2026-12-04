@@ -150,22 +150,20 @@ export async function startFakeDns(): Promise<FakeDns> {
     });
   });
 
+  // UDP first, then TCP on the same port: Windows reserves UDP ranges (Hyper-V, Docker) that
+  // an ephemeral TCP port can fall into, so pairing them the other way round can fail.
   let udp: dgram.Socket | undefined;
   let port = 0;
   for (let attempt = 0; attempt < 20 && udp === undefined; attempt += 1) {
-    await new Promise<void>((resolve) => tcp.listen(0, '127.0.0.1', resolve));
-    const address = tcp.address();
-    port = typeof address === 'object' && address !== null ? address.port : 0;
     const candidate = dgram.createSocket('udp4');
-    const bound = await new Promise<boolean>((resolve) => {
-      candidate.once('error', () => resolve(false));
-      candidate.bind(port, '127.0.0.1', () => resolve(true));
+    await new Promise<void>((resolve) => candidate.bind(0, '127.0.0.1', resolve));
+    port = candidate.address().port;
+    const listening = await new Promise<boolean>((resolve) => {
+      tcp.once('error', () => resolve(false));
+      tcp.listen(port, '127.0.0.1', () => resolve(true));
     });
-    if (bound) udp = candidate;
-    else {
-      candidate.close();
-      await new Promise<void>((resolve) => tcp.close(() => resolve()));
-    }
+    if (listening) udp = candidate;
+    else candidate.close();
   }
   if (udp === undefined) throw new Error('Could not bind the fake DNS server');
   const server = udp;

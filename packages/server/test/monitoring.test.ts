@@ -1,5 +1,7 @@
 import { createHmac } from 'node:crypto';
+import { NetError, type NetworkAdapter } from '@site-doctor/core';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { FakeNet } from '../../core/test/helpers/fake-net.js';
 import { probesCsv } from '../src/http/monitors.js';
 import { advance, summarize } from '../src/monitoring/state.js';
 import { signature, validateWebhookUrl } from '../src/monitoring/webhooks.js';
@@ -226,5 +228,152 @@ describe('monitor API safety', () => {
       },
     ]);
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+});
+
+/** An adapter whose requests for `url` wait until `release()` (or until they are aborted). */
+function gated(net: FakeNet, url: string) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const adapter: NetworkAdapter = {
+    ...net,
+    async http(request) {
+      if (request.url === url) {
+        await new Promise<void>((resolve, reject) => {
+          const cancel = () => reject(new NetError('aborted', 'The request was cancelled.'));
+          if (request.signal?.aborted === true) cancel();
+          request.signal?.addEventListener('abort', cancel);
+          void gate.then(resolve);
+        });
+      }
+      return net.http(request);
+    },
+  };
+  return { adapter, release: () => release() };
+}
+
+async function probeCount(s: TestServer, id: string): Promise<number> {
+  const detail = (await s.app.inject({ url: `/api/monitors/${id}`, headers: auth })).json();
+  const p = detail.summary.day.probes as Record<string, number>;
+  return (p.up ?? 0) + (p.down ?? 0) + (p.unknown ?? 0) + (p.maintenance ?? 0);
+}
+
+describe('monitoring runner robustness', () => {
+  it('probes through its own adapter, so scans cannot affect probe results', async () => {
+    server = await testServer();
+    await createMonitor(server);
+    await server.runner!.tick();
+    expect(server.monitorNet.calls).toContain('GET https://example.com/');
+    expect(server.scanNet.calls).toEqual([]);
+  });
+
+  it('closes the old incident when the URL changes, so the next outage alerts again', async () => {
+    server = await testServer();
+    const { monitor } = await createMonitor(server);
+    server.site.http!['https://example.com/'] = 'connect_refused';
+    await step(server);
+    await step(server);
+    expect(server.webhooks.map((w) => w.event)).toEqual(['incident.opened']);
+
+    server.site.http!['https://example.com/shop'] = { status: 200, headers: {} };
+    const patched = await server.app.inject({
+      method: 'PATCH',
+      url: `/api/monitors/${monitor.id}`,
+      headers: auth,
+      payload: { url: 'https://example.com/shop' },
+    });
+    expect(patched.statusCode).toBe(200);
+    expect(Object.keys(patched.json()).sort()).toEqual(['monitor', 'webhookSecret']);
+    await step(server);
+    const resolved = server.webhooks[1]!;
+    expect(resolved.event).toBe('incident.resolved');
+    // The incident was about the old address; the event says so.
+    expect(JSON.parse(resolved.body).monitor.url).toBe('https://example.com/');
+
+    server.site.http!['https://example.com/shop'] = { status: 503, headers: {} };
+    await step(server);
+    await step(server);
+    expect(server.webhooks.map((w) => w.event)).toEqual([
+      'incident.opened',
+      'incident.resolved',
+      'incident.opened',
+    ]);
+  });
+
+  it('drops a result for a URL that was changed while the probe ran', async () => {
+    let control!: ReturnType<typeof gated>;
+    server = await testServer({}, undefined, {
+      monitorAdapter: (net) => (control = gated(net, 'https://example.com/')).adapter,
+    });
+    const { monitor } = await createMonitor(server);
+    server.site.http!['https://example.com/'] = 'connect_refused';
+    const running = server.runner!.tick();
+    await server.app.inject({
+      method: 'PATCH',
+      url: `/api/monitors/${monitor.id}`,
+      headers: auth,
+      payload: { url: 'https://example.com/shop' },
+    });
+    control.release();
+    await running;
+    expect(await probeCount(server, monitor.id)).toBe(0);
+    const list = (await server.app.inject({ url: '/api/monitors', headers: auth })).json();
+    expect(list.monitors[0]).toMatchObject({ state: 'pending', consecutiveDown: 0 });
+  });
+
+  it('keeps other monitors running while one probe is slow', async () => {
+    let control!: ReturnType<typeof gated>;
+    server = await testServer({}, undefined, {
+      monitorAdapter: (net) => (control = gated(net, 'https://example.com/')).adapter,
+    });
+    const slow = await createMonitor(server);
+    server.site.http!['https://example.com/fast'] = { status: 200, headers: {} };
+    const fast = await createMonitor(server, { url: 'https://example.com/fast' });
+
+    // Rounds run every few seconds in production; let each one's probes finish here too.
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    const first = server.runner!.tick();
+    await settle();
+    for (let i = 0; i < 3; i += 1) {
+      await step(server);
+      await settle();
+    }
+    expect(await probeCount(server, fast.monitor.id)).toBe(4);
+    // The slow monitor was not started a second time while its probe was still running.
+    expect(server.monitorNet.calls.filter((c) => c === 'GET https://example.com/')).toHaveLength(0);
+    control.release();
+    await first;
+    expect(await probeCount(server, slow.monitor.id)).toBe(1);
+  });
+
+  it('applies a shorter interval at once', async () => {
+    server = await testServer();
+    const { monitor } = await createMonitor(server, { intervalSeconds: 86_400 });
+    await server.runner!.tick();
+    await server.app.inject({
+      method: 'PATCH',
+      url: `/api/monitors/${monitor.id}`,
+      headers: auth,
+      payload: { intervalSeconds: 60 },
+    });
+    await step(server);
+    expect(await probeCount(server, monitor.id)).toBe(2);
+  });
+
+  it('counts a probe that runs out of its overall deadline as down', async () => {
+    server = await testServer({}, undefined, {
+      monitorAdapter: (net) => gated(net, 'https://example.com/').adapter,
+      probeDeadlineMs: 20,
+    });
+    const { monitor } = await createMonitor(server);
+    await server.runner!.tick();
+    const csv = await server.app.inject({
+      url: `/api/monitors/${monitor.id}/export?format=json`,
+      headers: auth,
+    });
+    expect(csv.json().probes[0]).toMatchObject({
+      outcome: 'down',
+      error: 'timeout:probe-deadline',
+    });
   });
 });

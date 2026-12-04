@@ -6,6 +6,7 @@ import {
   formatComparisonText,
   INTENDED_CHANGES,
   isSnapshot,
+  SnapshotTimeoutError,
   takeSnapshot,
   type IntendedChange,
   type Snapshot,
@@ -72,7 +73,19 @@ export async function snapshotCommand(args: string[], io: CliIo): Promise<number
       signal: io.signal,
     });
     await emit(io, json(snapshot), values.output);
-    return io.signal.aborted ? EXIT.incomplete : EXIT.ok;
+    return EXIT.ok;
+  } catch (error) {
+    // An unfinished snapshot is not written: compared later, it would show failures that
+    // never happened.
+    if (error instanceof SnapshotTimeoutError) {
+      io.stderr(`${error.message} No snapshot was written.\n`);
+      return EXIT.incomplete;
+    }
+    if (io.signal.aborted) {
+      io.stderr('Interrupted. No snapshot was written.\n');
+      return EXIT.incomplete;
+    }
+    throw error;
   } finally {
     adapter.close?.();
   }

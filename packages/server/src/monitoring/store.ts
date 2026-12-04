@@ -158,12 +158,23 @@ export class MonitorStore {
     return { monitor: this.get(id) as Monitor, webhookSecret: secret };
   }
 
+  /**
+   * Applies a change. `closedIncident` is the incident that was open for the old URL, closed
+   * because the monitor now watches another site; `previous` is the monitor before the change.
+   */
   update(
     id: string,
     patch: Partial<MonitorInput>,
-  ): { monitor: Monitor; webhookSecret: string | null } | null {
+  ): {
+    monitor: Monitor;
+    webhookSecret: string | null;
+    previous: Monitor;
+    closedIncident: Incident | null;
+  } | null {
     const current = this.row(id);
     if (current === undefined) return null;
+    const previous = toMonitor(current);
+    let closedIncident: Incident | null = null;
     let secret: string | null = null;
     let storedSecret = current.webhook_secret;
     if (patch.webhookUrl !== undefined) {
@@ -191,14 +202,24 @@ export class MonitorStore {
         id,
       );
     if (patch.url !== undefined && patch.url !== current.url) {
-      // Another URL is another site: its history must not continue the old state.
+      // Another URL is another site: its history must not continue the old state, and an
+      // incident open for the old site must not swallow the first outage of the new one.
       this.db
         .prepare(
-          "UPDATE monitors SET state = 'pending', consecutive_down = 0, consecutive_up = 0, cert_not_after = NULL, cert_checked_at = NULL WHERE id = ?",
+          "UPDATE monitors SET state = 'pending', consecutive_down = 0, consecutive_up = 0, cert_not_after = NULL, cert_checked_at = NULL, next_run_at = ? WHERE id = ?",
         )
-        .run(id);
+        .run(this.now(), id);
+      closedIncident = this.resolveIncident(id, this.now());
+    } else if (
+      patch.intervalSeconds !== undefined &&
+      patch.intervalSeconds !== current.interval_s
+    ) {
+      // A shorter interval takes effect now, not after the old, longer wait.
+      this.db
+        .prepare('UPDATE monitors SET next_run_at = MIN(next_run_at, ?) WHERE id = ?')
+        .run(this.now() + patch.intervalSeconds * 1000, id);
     }
-    return { monitor: this.get(id) as Monitor, webhookSecret: secret };
+    return { monitor: this.get(id) as Monitor, webhookSecret: secret, previous, closedIncident };
   }
 
   delete(id: string): boolean {
@@ -223,18 +244,24 @@ export class MonitorStore {
   }
 
   /** Monitors whose next run is due, claimed by moving their next run forward. */
-  claimDue(limit: number, jitterMs: (intervalMs: number) => number): Monitor[] {
+  claimDue(
+    limit: number,
+    jitterMs: (intervalMs: number) => number,
+    skip: ReadonlySet<string> = new Set(),
+  ): Monitor[] {
     return transaction(this.db, () => {
       const now = this.now();
       const rows = this.db
         .prepare(
           'SELECT * FROM monitors WHERE enabled = 1 AND next_run_at <= ? ORDER BY next_run_at LIMIT ?',
         )
-        .all(now, limit) as unknown as MonitorRow[];
+        .all(now, limit + skip.size) as unknown as MonitorRow[];
+      // A monitor still probing from its previous turn is left for later, not run twice.
+      const free = rows.filter((row) => !skip.has(row.id)).slice(0, limit);
       const claim = this.db.prepare('UPDATE monitors SET next_run_at = ? WHERE id = ?');
-      for (const row of rows)
+      for (const row of free)
         claim.run(now + row.interval_s * 1000 + jitterMs(row.interval_s * 1000), row.id);
-      return rows.map(toMonitor);
+      return free.map(toMonitor);
     });
   }
 

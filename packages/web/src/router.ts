@@ -9,13 +9,18 @@ export interface Route {
   param: string | null;
 }
 
+/**
+ * Report and monitor IDs are base64url. Anything else in the parameter is ignored: it ends up
+ * in API paths, and a crafted link must not be able to point an admin's authorised requests
+ * at another endpoint (`#/monitoring/..%2F..%2Fapi%2F…`).
+ */
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#\/?/, '');
   const [name = '', ...rest] = path.split('/');
-  return {
-    name: name || 'site',
-    param: rest.length > 0 ? decodeURIComponent(rest.join('/')) : null,
-  };
+  const param = rest.join('/');
+  return { name: name || 'site', param: ID.test(param) ? param : null };
 }
 
 export function useRoute(): Route {
