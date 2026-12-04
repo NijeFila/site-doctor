@@ -49,6 +49,12 @@ describe('scan API', () => {
       });
       expect(response.statusCode).toBe(400);
     }
+    const unknownCheck = await server.app.inject({
+      method: 'POST',
+      url: '/api/scans',
+      payload: { target: 'example.com', checks: ['http.respnse'] },
+    });
+    expect(unknownCheck.json()).toMatchObject({ error: 'unknown_checks' });
     const privateTarget = await server.app.inject({
       method: 'POST',
       url: '/api/scans',
@@ -70,7 +76,7 @@ describe('scan API', () => {
         method: 'POST',
         url: '/api/scans',
         remoteAddress: ip,
-        payload: { target: 'www.example.com', checks: ['http.response'] },
+        payload: { target: 'www.example.com', checks: ['http.reachability'] },
       });
     expect((await scanOnce('203.0.113.1')).statusCode).toBe(200);
     expect((await scanOnce('203.0.113.2')).statusCode).toBe(200);
@@ -92,7 +98,7 @@ describe('scan API', () => {
       method: 'POST',
       url: '/api/scans',
       headers: auth,
-      payload: { target: 'example.com', checks: ['http.response'] },
+      payload: { target: 'example.com', checks: ['http.reachability'] },
     });
     expect(withToken.statusCode).toBe(200);
   });

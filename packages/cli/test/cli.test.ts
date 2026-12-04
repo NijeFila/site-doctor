@@ -71,6 +71,8 @@ describe('site-doctor CLI', () => {
     expect(await run(['frobnicate'], h.io)).toBe(EXIT.usage);
     expect(await run(['check', 'example.com', '--bogus'], h.io)).toBe(EXIT.usage);
     expect(await run(['check', 'http://10.0.0.1/'], h.io)).toBe(EXIT.usage);
+    expect(await run(['check', 'example.com', '--only', 'tls.nope'], h.io)).toBe(EXIT.usage);
+    expect(h.err()).toContain('Unknown checks: tls.nope');
   });
 
   it('writes a JSON report and sets the exit code from --fail-on', async () => {
@@ -117,7 +119,7 @@ describe('site-doctor CLI', () => {
         'check',
         'example.com',
         '--only',
-        'http.response',
+        'http.reachability',
         '--connect-to',
         'example.com=185.199.108.153',
         '--fail-on',

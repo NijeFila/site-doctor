@@ -14,6 +14,7 @@ import {
   SnapshotMismatchError,
   takeSnapshot,
   TargetError,
+  unknownSelections,
   type IntendedChange,
   type Locale,
   type NetworkAdapter,
@@ -175,6 +176,9 @@ export function registerScanRoutes(app: FastifyInstance, deps: ScanRouteDeps): v
         if (error instanceof TargetError) return sendError(reply, 400, error.code, error.message);
         throw error;
       }
+      const unknown = unknownSelections(builtinRegistry.checks, body.checks ?? []);
+      if (unknown.length > 0)
+        return sendError(reply, 400, 'unknown_checks', `Unknown checks: ${unknown.join(', ')}`);
       const refused = admission.check(request.ip, target.domain);
       if (refused !== null)
         return sendError(reply, refused.status, refused.code, refused.message, refused.retryAfter);

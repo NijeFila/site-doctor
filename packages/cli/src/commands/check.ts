@@ -6,10 +6,11 @@ import {
   formatReportText,
   isProblem,
   scan,
+  unknownSelections,
   type Report,
   type ScanOptions,
 } from '@site-doctor/core';
-import { EXIT, type CliIo } from '../io.js';
+import { EXIT, UsageError, type CliIo } from '../io.js';
 import {
   adapterOptions,
   emit,
@@ -102,11 +103,15 @@ export async function checkCommand(args: string[], io: CliIo): Promise<number> {
     limits: { totalTimeoutMs: timeoutSeconds * 1000 },
     signal: io.signal,
   };
-  if (values.only !== undefined)
+  if (values.only !== undefined) {
     options.checks = values.only
       .split(',')
-      .map((s) => s.trim())
+      .map((entry) => entry.trim())
       .filter(Boolean);
+    const unknown = unknownSelections(builtinRegistry.checks, options.checks);
+    if (unknown.length > 0)
+      throw new UsageError(`Unknown checks: ${unknown.join(', ')} (see "site-doctor checks")`);
+  }
 
   let report: Report | undefined;
   try {

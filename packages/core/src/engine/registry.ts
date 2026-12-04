@@ -57,3 +57,8 @@ export function selectChecks(
     filter.some((entry) => (entry.endsWith('.') ? check.id.startsWith(entry) : check.id === entry)),
   );
 }
+
+/** Filter entries that match no check: a typo would otherwise run an empty scan. */
+export function unknownSelections(checks: CheckDefinition[], filter: string[]): string[] {
+  return filter.filter((entry) => selectChecks(checks, [entry]).length === 0);
+}

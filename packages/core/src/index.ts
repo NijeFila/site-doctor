@@ -22,6 +22,7 @@ export {
 export {
   createRegistry,
   selectChecks,
+  unknownSelections,
   type CheckModule,
   type CheckRegistry,
 } from './engine/registry.js';
