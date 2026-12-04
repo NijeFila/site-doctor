@@ -1,0 +1,8 @@
+{
+  "name": "@site-doctor/bench",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@site-doctor/core": "workspace:*"
+  }
+}

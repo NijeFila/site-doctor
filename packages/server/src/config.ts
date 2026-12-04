@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs';
 import { isIP } from 'node:net';
+import { fileURLToPath } from 'node:url';
 
 /**
  * Server configuration. Everything comes from environment variables so the same image runs
@@ -81,6 +83,12 @@ function list(env: Env, name: string): string[] {
 
 export const MIN_ADMIN_TOKEN_LENGTH = 32;
 
+/** The web UI shipped inside the server package (`public/`), when present. */
+function bundledUi(): string | null {
+  const dir = fileURLToPath(new URL('../public', import.meta.url));
+  return existsSync(dir) ? dir : null;
+}
+
 export function loadConfig(env: Env = process.env): ServerConfig {
   const adminToken = env.SITE_DOCTOR_ADMIN_TOKEN?.trim() || null;
   if (adminToken !== null && adminToken.length < MIN_ADMIN_TOKEN_LENGTH) {
@@ -119,7 +127,8 @@ export function loadConfig(env: Env = process.env): ServerConfig {
     host: env.SITE_DOCTOR_HOST ?? '127.0.0.1',
     port: int(env, 'SITE_DOCTOR_PORT', 8080, 1, 65535),
     dataDir: env.SITE_DOCTOR_DATA_DIR ?? './data',
-    staticDir: env.SITE_DOCTOR_STATIC_DIR === '' ? null : (env.SITE_DOCTOR_STATIC_DIR ?? null),
+    staticDir:
+      env.SITE_DOCTOR_STATIC_DIR === '' ? null : (env.SITE_DOCTOR_STATIC_DIR ?? bundledUi()),
     adminToken,
     scanAccess,
     trustProxy,

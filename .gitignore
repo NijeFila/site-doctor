@@ -14,3 +14,4 @@ test-results/
 playwright-report/
 release/
 .DS_Store
+packages/server/public/

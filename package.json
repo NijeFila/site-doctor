@@ -19,7 +19,9 @@
     "test:e2e": "playwright test",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "dev:server": "pnpm --filter @site-doctor/server dev",
-    "dev:web": "pnpm --filter @site-doctor/web dev"
+    "dev:web": "pnpm --filter @site-doctor/web dev",
+    "notices": "node scripts/third-party-notices.mjs",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.11.1",

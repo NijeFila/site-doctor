@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/test-results
+**/playwright-report
+packages/server/public
+release
+data
+.git
+.env
+.env.*
+*.sqlite*

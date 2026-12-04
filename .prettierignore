@@ -3,3 +3,4 @@ coverage/
 pnpm-lock.yaml
 packages/*/test/fixtures/
 docs/screenshots/
+THIRD_PARTY_NOTICES.md
