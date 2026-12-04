@@ -166,17 +166,42 @@ export interface TlsHandshake {
   durationMs: number;
 }
 
-/** Optional lab/field performance data sources. Only present when configured with credentials. */
+/** Lighthouse lab metrics from the PageSpeed Insights API, trimmed to what the checks use. */
+export interface PageSpeedSummary {
+  lighthouseVersion: string;
+  fetchTime: string;
+  finalUrl: string;
+  strategy: 'mobile' | 'desktop';
+  /** Keyed by Lighthouse audit id: first-contentful-paint, largest-contentful-paint, total-blocking-time, cumulative-layout-shift, speed-index. */
+  audits: Record<string, { numericValue: number; displayValue: string; score: number | null }>;
+  runWarnings: string[];
+}
+
+/** A Chrome UX Report record: field data from real Chrome users over the last 28 days. */
+export interface CruxRecord {
+  key: { url?: string; origin?: string; formFactor?: string };
+  /** Keyed by CrUX metric name: largest_contentful_paint, interaction_to_next_paint, cumulative_layout_shift, first_contentful_paint, experimental_time_to_first_byte. */
+  metrics: Record<string, { percentiles: { p75: number | string } }>;
+  collectionPeriod?: {
+    firstDate: { year: number; month: number; day: number };
+    lastDate: { year: number; month: number; day: number };
+  };
+}
+
+/**
+ * Optional lab/field performance sources. Present only when the operator configured API
+ * credentials. `crux` resolves to null when CrUX has too little data for the URL/origin.
+ */
 export interface PerformanceServices {
   pageSpeed?: (
     url: string,
     strategy: 'mobile' | 'desktop',
     signal?: AbortSignal,
-  ) => Promise<unknown>;
+  ) => Promise<PageSpeedSummary>;
   crux?: (
     query: { url?: string; origin?: string; formFactor: 'PHONE' | 'DESKTOP' },
     signal?: AbortSignal,
-  ) => Promise<unknown>;
+  ) => Promise<CruxRecord | null>;
 }
 
 /** A small TTL cache the adapter may share across scans (RDAP bootstrap files, for example). */
