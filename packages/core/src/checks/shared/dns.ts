@@ -18,6 +18,15 @@ export function lookupState(response: DnsResponse, type: DnsRecordData['type']):
   }
 }
 
+/** The record data variant that carries `T` (A and AAAA share one variant). */
+export type DataOf<T extends DnsRecordData['type']> = DnsRecordData extends infer D
+  ? D extends { type: infer U }
+    ? T extends U
+      ? D
+      : never
+    : never
+  : never;
+
 /**
  * Answer records of one type. A query for MX can also return the CNAME it followed; callers
  * asking for MX get only the MX records.
@@ -25,10 +34,9 @@ export function lookupState(response: DnsResponse, type: DnsRecordData['type']):
 export function recordsOf<T extends DnsRecordData['type']>(
   response: DnsResponse,
   type: T,
-): (DnsRecord & { data: Extract<DnsRecordData, { type: T }> })[] {
+): (DnsRecord & { data: DataOf<T> })[] {
   return response.answers.filter(
-    (record): record is DnsRecord & { data: Extract<DnsRecordData, { type: T }> } =>
-      record.data.type === type,
+    (record): record is DnsRecord & { data: DataOf<T> } => record.data.type === type,
   );
 }
 

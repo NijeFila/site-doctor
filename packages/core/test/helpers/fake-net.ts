@@ -33,6 +33,10 @@ export type FakeZone = Partial<
   ttl?: number;
   /** Simulate a validating resolver: answers carry the AD flag. */
   authenticated?: boolean;
+  /** Answers carry the AA flag (authoritative server). */
+  authoritative?: boolean;
+  /** Records placed in the authority section, e.g. NS records of a referral. */
+  authority?: DnsRecordData[];
 };
 
 export interface FakeSite {
@@ -83,12 +87,12 @@ function answerFrom(
 ): DnsResponse {
   const base = {
     flags: {
-      authoritative: false,
+      authoritative: zone?.authoritative === true,
       authenticData: zone?.authenticated === true,
       truncated: false,
       recursionAvailable: true,
     },
-    authority: [],
+    authority: (zone?.authority ?? []).map((data) => ({ name, ttl: zone?.ttl ?? 300, data })),
     additional: [],
     server,
     transport: 'udp' as const,
