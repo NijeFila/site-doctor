@@ -1,7 +1,5 @@
 import type { CheckModule } from '../../engine/registry.js';
+import { tlsChecks } from './checks.js';
+import { en, sr } from './messages.js';
 
-export const tlsModule: CheckModule = {
-  name: 'tls',
-  checks: [],
-  messages: { en: { checks: {}, labels: {} }, sr: { checks: {}, labels: {} } },
-};
+export const tlsModule: CheckModule = { name: 'tls', checks: tlsChecks, messages: { en, sr } };
