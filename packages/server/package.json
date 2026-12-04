@@ -4,13 +4,30 @@
   "description": "Self-hostable Site Doctor API, web UI host and scheduled monitoring.",
   "license": "Apache-2.0",
   "type": "module",
-  "repository": { "type": "git", "url": "https://github.com/NijeFila/site-doctor.git", "directory": "packages/server" },
-  "engines": { "node": ">=22.13" },
-  "bin": { "site-doctor-server": "./bin/site-doctor-server.js" },
-  "exports": {
-    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NijeFila/site-doctor.git",
+    "directory": "packages/server"
   },
-  "files": ["dist", "bin", "public", "README.md"],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "site-doctor-server": "./bin/site-doctor-server.js"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "bin",
+    "public",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",

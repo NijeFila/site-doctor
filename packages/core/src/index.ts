@@ -56,13 +56,14 @@ export {
   type UrlVerdict,
 } from './net/address-policy.js';
 export {
+  finalResponse,
   followRedirects,
   headerValue,
   headerValues,
   isRedirect,
   type RedirectChain,
 } from './net/redirects.js';
-export { PRIVATE_ADDRESS_DETAIL } from './checks/shared/failures.js';
+export { PRIVATE_ADDRESS_DETAIL, isTargetFailure } from './checks/shared/failures.js';
 
 // Localization
 export {

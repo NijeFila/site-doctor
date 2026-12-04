@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { defineCheck, outcome } from '../../src/engine/check.js';
+import { createRegistry, type CheckModule } from '../../src/engine/registry.js';
+import { runScan, scan, type ScanEvent } from '../../src/engine/runner.js';
+import { fakeNet } from '../helpers/fake-net.js';
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function module(
+  behaviour: Record<string, () => Promise<ReturnType<typeof outcome.pass>>>,
+): CheckModule {
+  const names = Object.keys(behaviour);
+  const bundle = (prefix: string) => ({
+    checks: Object.fromEntries(
+      names.map((n) => [
+        `demo.${n}`,
+        { title: `${prefix} ${n}`, outcomes: { fine: { summary: 'Fine.' } } },
+      ]),
+    ),
+    labels: {},
+  });
+  return {
+    name: 'demo',
+    checks: names.map((n) =>
+      defineCheck({
+        id: `demo.${n}`,
+        category: 'availability',
+        profiles: ['site'],
+        run: () => behaviour[n]!(),
+      }),
+    ),
+    messages: { en: bundle('Check'), sr: bundle('Provera') },
+  };
+}
+
+const net = fakeNet({});
+
+describe('scan runner', () => {
+  it('streams a started event, each result, then the report in registry order', async () => {
+    const registry = createRegistry([
+      module({
+        slow: async () => (await wait(30), outcome.pass('fine')),
+        fast: async () => outcome.pass('fine'),
+      }),
+    ]);
+    const events: ScanEvent[] = [];
+    for await (const event of scan('example.com', net, { profile: 'site' }, registry))
+      events.push(event);
+    expect(events.map((e) => e.type)).toEqual(['started', 'result', 'result', 'finished']);
+    // The fast check finishes first, but the report keeps registry order.
+    expect(events[1]?.type === 'result' && events[1].result.id).toBe('demo.fast');
+    const report =
+      events.at(-1)?.type === 'finished'
+        ? (events.at(-1) as Extract<ScanEvent, { type: 'finished' }>).report
+        : null;
+    expect(report?.results.map((r) => r.id)).toEqual(['demo.slow', 'demo.fast']);
+    expect(report).toMatchObject({
+      schema: 'site-doctor/report',
+      partial: false,
+      skippedChecks: [],
+    });
+  });
+
+  it('turns a crashing check into an inconclusive result, never a failure', async () => {
+    const registry = createRegistry([
+      module({ broken: async () => Promise.reject(new Error('bug')) }),
+    ]);
+    const report = await runScan('example.com', net, { profile: 'site' }, registry);
+    expect(report.results[0]).toMatchObject({ status: 'inconclusive', outcome: 'internal-error' });
+  });
+
+  it('marks a check that overruns its time limit as unavailable', async () => {
+    const registry = createRegistry([module({ stuck: () => new Promise(() => undefined) })]);
+    const report = await runScan(
+      'example.com',
+      net,
+      { profile: 'site', limits: { checkTimeoutMs: 20 } },
+      registry,
+    );
+    expect(report.results[0]).toMatchObject({ status: 'unavailable', outcome: 'check-timeout' });
+  });
+
+  it('returns a partial report when cancelled or out of total time', async () => {
+    const registry = createRegistry([
+      module({
+        quick: async () => outcome.pass('fine'),
+        endless: () => new Promise(() => undefined),
+      }),
+    ]);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 30);
+    const cancelled = await runScan(
+      'example.com',
+      net,
+      { profile: 'site', signal: controller.signal },
+      registry,
+    );
+    expect(cancelled).toMatchObject({ partial: true, skippedChecks: ['demo.endless'] });
+    expect(cancelled.results.map((r) => r.id)).toEqual(['demo.quick']);
+
+    const timedOut = await runScan(
+      'example.com',
+      net,
+      { profile: 'site', limits: { totalTimeoutMs: 30 } },
+      registry,
+    );
+    expect(timedOut.partial).toBe(true);
+  });
+
+  it('renders titles in the requested language and runs only selected checks', async () => {
+    const registry = createRegistry([
+      module({ a: async () => outcome.pass('fine'), b: async () => outcome.pass('fine') }),
+    ]);
+    const report = await runScan(
+      'example.com',
+      net,
+      { profile: 'site', locale: 'sr', checks: ['demo.b'] },
+      registry,
+    );
+    expect(report.results.map((r) => [r.id, r.title])).toEqual([['demo.b', 'Provera b']]);
+  });
+});

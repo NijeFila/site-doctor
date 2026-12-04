@@ -14,7 +14,13 @@ export interface ScanTarget {
 }
 
 export type TargetErrorCode =
-  'empty' | 'unsupported_scheme' | 'credentials' | 'invalid' | 'ip_literal' | 'not_public_domain';
+  | 'empty'
+  | 'unsupported_scheme'
+  | 'credentials'
+  | 'invalid'
+  | 'ip_literal'
+  | 'not_public_domain'
+  | 'port';
 
 export class TargetError extends Error {
   readonly code: TargetErrorCode;
@@ -62,6 +68,12 @@ export function parseTarget(rawInput: string, profile: ScanProfile): ScanTarget 
   }
   if (url.username !== '' || url.password !== '') {
     throw new TargetError('credentials', 'Addresses with a username or password are not accepted.');
+  }
+
+  // URL drops default ports, so any port left here is non-standard. Checks describe what
+  // visitors see on 80 and 443; other ports are not scanned.
+  if (url.port !== '' && url.port !== '80' && url.port !== '443') {
+    throw new TargetError('port', 'Only the standard web ports (80 and 443) can be checked.');
   }
 
   const hostname = url.hostname.replace(/\.$/, '').toLowerCase();
