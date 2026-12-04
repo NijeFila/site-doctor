@@ -12,6 +12,7 @@ coverage/
 *.sqlite-shm
 test-results/
 playwright-report/
-release/
+/release/
+/release-*/
 .DS_Store
 packages/server/public/
