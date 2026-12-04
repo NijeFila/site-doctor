@@ -1,0 +1,22 @@
+{
+  "name": "@site-doctor/cli",
+  "version": "1.0.0",
+  "description": "Command-line interface for Site Doctor.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": { "type": "git", "url": "https://github.com/NijeFila/site-doctor.git", "directory": "packages/cli" },
+  "engines": { "node": ">=22.13" },
+  "bin": { "site-doctor": "./bin/site-doctor.js" },
+  "exports": {
+    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist", "bin", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@site-doctor/core": "workspace:*",
+    "@site-doctor/node": "workspace:*"
+  }
+}

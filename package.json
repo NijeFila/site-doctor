@@ -1,0 +1,36 @@
+{
+  "name": "site-doctor-monorepo",
+  "private": true,
+  "description": "Website, domain and email diagnostics with snapshot comparison and optional monitoring.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter ./packages/* run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
+    "dev:server": "pnpm --filter @site-doctor/server dev",
+    "dev:web": "pnpm --filter @site-doctor/web dev"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "happy-dom": "21.0.4",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

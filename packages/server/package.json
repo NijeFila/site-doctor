@@ -1,0 +1,25 @@
+{
+  "name": "@site-doctor/server",
+  "version": "1.0.0",
+  "description": "Self-hostable Site Doctor API, web UI host and scheduled monitoring.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": { "type": "git", "url": "https://github.com/NijeFila/site-doctor.git", "directory": "packages/server" },
+  "engines": { "node": ">=22.13" },
+  "bin": { "site-doctor-server": "./bin/site-doctor-server.js" },
+  "exports": {
+    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist", "bin", "public", "README.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "node --disable-warning=ExperimentalWarning --watch --conditions=source --experimental-strip-types src/main.ts"
+  },
+  "dependencies": {
+    "@fastify/static": "11.0.0",
+    "@site-doctor/core": "workspace:*",
+    "@site-doctor/node": "workspace:*",
+    "fastify": "5.12.8"
+  }
+}
