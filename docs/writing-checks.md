@@ -35,15 +35,15 @@ exception becomes an `internal-error` result and is treated as a bug.
 
 ## Statuses
 
-| Status           | Use when                                                                    |
-| ---------------- | --------------------------------------------------------------------------- |
-| `pass`           | Observed, nothing to fix.                                                   |
-| `warn`           | Worth fixing, not breaking anything yet.                                    |
-| `fail`           | Broken now, or will break (certificate expiring in days).                   |
-| `not_applicable` | The check does not apply (DKIM selector check on a domain with null MX).    |
-| `unsupported`    | Cannot run in this configuration (no selector given, API key not set).      |
-| `inconclusive`   | Ran, but the observations do not support a verdict (bot challenge page).    |
-| `unavailable`    | A dependency failed on our side (resolver timeout, scan budget used up).    |
+| Status           | Use when                                                                 |
+| ---------------- | ------------------------------------------------------------------------ |
+| `pass`           | Observed, nothing to fix.                                                |
+| `warn`           | Worth fixing, not breaking anything yet.                                 |
+| `fail`           | Broken now, or will break (certificate expiring in days).                |
+| `not_applicable` | The check does not apply (DKIM selector check on a domain with null MX). |
+| `unsupported`    | Cannot run in this configuration (no selector given, API key not set).   |
+| `inconclusive`   | Ran, but the observations do not support a verdict (bot challenge page). |
+| `unavailable`    | A dependency failed on our side (resolver timeout, scan budget used up). |
 
 Rules that matter more than any single check:
 

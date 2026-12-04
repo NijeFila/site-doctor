@@ -96,9 +96,7 @@ describe('site-doctor CLI', () => {
     const report = JSON.parse(String(h.files.get('r.json')));
     expect(report.schema).toBe('site-doctor/report');
     expect(report.results.length).toBeGreaterThan(0);
-    expect(report.results.every((r: { id: string }) => r.id.startsWith('http.'))).toBe(
-      true,
-    );
+    expect(report.results.every((r: { id: string }) => r.id.startsWith('http.'))).toBe(true);
   });
 
   it('returns 1 when a problem reaches the threshold', async () => {

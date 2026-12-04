@@ -4,14 +4,31 @@
   "description": "Website, DNS, TLS and email-domain diagnostics engine. Platform-neutral: bring a network adapter.",
   "license": "Apache-2.0",
   "type": "module",
-  "repository": { "type": "git", "url": "https://github.com/NijeFila/site-doctor.git", "directory": "packages/core" },
-  "engines": { "node": ">=22.13" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NijeFila/site-doctor.git",
+    "directory": "packages/core"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
   "sideEffects": false,
   "exports": {
-    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./mail": { "source": "./src/mail/index.ts", "types": "./dist/mail/index.d.ts", "default": "./dist/mail/index.js" }
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./mail": {
+      "source": "./src/mail/index.ts",
+      "types": "./dist/mail/index.d.ts",
+      "default": "./dist/mail/index.js"
+    }
   },
-  "files": ["dist", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"

@@ -64,7 +64,8 @@ const en = {
     allGood: 'No problems found.',
     byCategory: 'All results',
     notJudged: 'Could not be judged',
-    notJudgedNote: 'These say what could not be observed. They are not problems with the site or domain.',
+    notJudgedNote:
+      'These say what could not be observed. They are not problems with the site or domain.',
     evidence: 'Evidence',
     limitations: 'What this check cannot see',
     action: 'What to do',

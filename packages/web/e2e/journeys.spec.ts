@@ -114,20 +114,16 @@ test('compares two snapshots in the browser', async ({ page, request }) => {
     },
   };
   await page.goto('/#/migration');
-  await page
-    .getByLabel('Before (older snapshot)')
-    .setInputFiles({
-      name: 'before.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(before)),
-    });
-  await page
-    .getByLabel('After (newer snapshot)')
-    .setInputFiles({
-      name: 'after.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(after)),
-    });
+  await page.getByLabel('Before (older snapshot)').setInputFiles({
+    name: 'before.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(before)),
+  });
+  await page.getByLabel('After (newer snapshot)').setInputFiles({
+    name: 'after.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(after)),
+  });
   await page.getByRole('button', { name: 'Compare' }).click();
   await expect(page.getByRole('heading', { name: 'Risky changes (1)' })).toBeVisible();
   await expect(page.locator('.changes')).toContainText(
