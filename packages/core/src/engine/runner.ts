@@ -13,6 +13,7 @@ import { VERSION } from '../version.js';
 import type { CheckDefinition, CheckOutcome } from './check.js';
 import {
   DEFAULT_LIMITS,
+  DEFAULT_PUBLIC_RESOLVERS,
   ScanContext,
   type ResolvedScanOptions,
   type ScanOptions,
@@ -39,6 +40,7 @@ function resolveOptions(options: ScanOptions): ResolvedScanOptions {
     dkimSelectors: options.dkimSelectors ?? [],
     extraUrls: options.extraUrls ?? [],
     expectations: options.expectations ?? {},
+    publicResolvers: options.publicResolvers ?? DEFAULT_PUBLIC_RESOLVERS,
     limits: { ...DEFAULT_LIMITS, ...options.limits },
   };
 }

@@ -12,6 +12,7 @@ export {
 } from './engine/check.js';
 export {
   DEFAULT_LIMITS,
+  DEFAULT_PUBLIC_RESOLVERS,
   ScanContext,
   type HostingExpectations,
   type ResolvedScanOptions,
@@ -76,5 +77,13 @@ export { commonLabels } from './i18n/common.js';
 
 // Parsers that are useful on their own
 export { parseHtml, type PageDocument } from './parsers/html.js';
+export {
+  DecompressionFormatError,
+  DecompressionLimitError,
+  gunzipBounded,
+  sniffArchive,
+  unzipBounded,
+  type ZipLimits,
+} from './parsers/decompress.js';
 
 export { VERSION } from './version.js';

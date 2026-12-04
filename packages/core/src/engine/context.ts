@@ -64,6 +64,11 @@ export interface ScanOptions {
   /** Extra URLs on the same registrable domain to inspect alongside the start URL. */
   extraUrls?: string[];
   expectations?: HostingExpectations;
+  /**
+   * Public recursive resolvers to compare answers across (DNS propagation). Pass an empty
+   * list to skip that comparison.
+   */
+  publicResolvers?: string[];
   limits?: Partial<ScanLimits>;
   signal?: AbortSignal;
   /** Clock override for tests. */
@@ -76,8 +81,12 @@ export interface ResolvedScanOptions {
   dkimSelectors: string[];
   extraUrls: string[];
   expectations: HostingExpectations;
+  publicResolvers: string[];
   limits: ScanLimits;
 }
+
+/** Cloudflare, Google and Quad9: large anycast resolvers that welcome ad-hoc queries. */
+export const DEFAULT_PUBLIC_RESOLVERS = ['1.1.1.1', '8.8.8.8', '9.9.9.9'];
 
 /**
  * Per-scan state shared by all checks. Facts (a fetched page, a DNS answer) are computed
