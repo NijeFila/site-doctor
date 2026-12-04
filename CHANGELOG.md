@@ -6,7 +6,7 @@ report, snapshot and comparison formats have their own schema versions
 
 ## Unreleased
 
-## 1.0.0 – 2026-12-04
+## 1.0.0 – 2026-12-05
 
 First release.
 

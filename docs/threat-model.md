@@ -66,7 +66,14 @@ _A site or a user makes the server spend unbounded memory, CPU or time._
 - Per server: concurrent scans with a short queue, scans per client per hour, scans per target
   domain per 10 minutes (so the server cannot be used to flood one site), a per-host rate
   limit and a circuit breaker in the adapter.
+- Snapshots have a total deadline of 90 seconds; monitoring probes 30 seconds per attempt;
+  webhook deliveries 10 seconds including the DNS lookup.
+- Per-client limits count an IPv6 /64 as one client.
 - Uploads (snapshot comparison) are limited to 8 MiB; other request bodies to 256 KiB.
+  Snapshot files are validated field by field with limits on names, values, pages and text
+  length, and compared in linear time.
+- Monitoring uses its own network adapter without the circuit breaker and per-host limit, so
+  public scans of a host cannot change how its outage is recorded.
 - Local DMARC analysis limits file count, file size, decompressed size per document and in
   total, zip entry count, and record count.
 

@@ -8,7 +8,8 @@ reporting a precise-looking percentage that rests on very few measurements.
 
 At each interval the server requests the monitored URL with GET, follows up to five
 redirects (each one checked against the address policy), and reads at most 64 KiB of the
-final response. The result is:
+final response. Each attempt has an overall limit of 30 seconds, redirects included. The
+result is:
 
 - **up**: the final response has a status below 400;
 - **down**: a status of 400 or more, a redirect loop, or a failure that says something about
@@ -36,6 +37,11 @@ incident per monitor, enforced by the database, so a flapping site does not prod
 of notifications.
 
 `unknown` probes neither extend nor break a streak.
+
+Changing a monitor's URL starts it over: the state goes back to pending and an open incident
+is resolved (with an `incident.resolved` event naming the old URL), so the new site's first
+outage is reported. A probe that was running for the old URL when the change was made is
+discarded.
 
 ## Maintenance windows
 

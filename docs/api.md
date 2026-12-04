@@ -73,7 +73,9 @@ is unknown or expired.
 ```
 
 Returns the snapshot JSON ([report-format.md](report-format.md)). Counts against the same
-limits as scans. Snapshots are not stored on the server.
+limits as scans. Snapshots are not stored on the server. A snapshot that does not finish within
+90 seconds is abandoned as a whole (`504` `timeout`), because a partial one would compare as a
+list of failures that never happened.
 
 ### `POST /api/compare`
 
@@ -89,18 +91,18 @@ Returns a comparison. Makes no network requests. Body limit 8 MiB. `intended` va
 
 Available when monitoring is enabled.
 
-| Method and path                                   | Purpose                                                                                                                                                                                             |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/monitors`                               | List monitors with their current state.                                                                                                                                                             |
-| `POST /api/monitors`                              | Create: `name`, `url`, `intervalSeconds`, optional `failThreshold` (default 2), `recoverThreshold` (2), `enabled`, `webhookUrl`. Returns `{monitor, webhookSecret}`; the secret is shown only here. |
-| `GET /api/monitors/:id`                           | Monitor, open incident, and availability summaries for 24 hours, 7 and 30 days.                                                                                                                     |
-| `PATCH /api/monitors/:id`                         | Change any of the create fields. A new webhook URL gets a new secret, returned once. Changing the URL resets the state.                                                                             |
-| `DELETE /api/monitors/:id`                        | Delete with all history.                                                                                                                                                                            |
-| `GET /api/monitors/:id/history?from&to`           | Hourly rollups, incidents, maintenance windows and events in a range (default last 7 days, at most 400). Times are ISO 8601 or epoch milliseconds.                                                  |
-| `GET /api/monitors/:id/export?format=csv&from&to` | Individual probes as CSV or JSON.                                                                                                                                                                   |
-| `POST /api/monitors/:id/maintenance`              | `{startsAt, endsAt, note}`; at most 31 days.                                                                                                                                                        |
-| `DELETE /api/monitors/:id/maintenance/:windowId`  | Remove a window.                                                                                                                                                                                    |
-| `POST /api/monitors/:id/events`                   | `{kind: "deployment"                                                                                                                                                                                | "dns-change" | "note", note, at}`; shown on the timeline. |
+| Method and path                                   | Purpose                                                                                                                                                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/monitors`                               | List monitors with their current state.                                                                                                                                                                       |
+| `POST /api/monitors`                              | Create: `name`, `url`, `intervalSeconds`, optional `failThreshold` (default 2), `recoverThreshold` (2), `enabled`, `webhookUrl`. Returns `{monitor, webhookSecret}`; the secret is shown only here.           |
+| `GET /api/monitors/:id`                           | Monitor, open incident, and availability summaries for 24 hours, 7 and 30 days.                                                                                                                               |
+| `PATCH /api/monitors/:id`                         | Change any of the create fields. A new webhook URL gets a new secret, returned once. Changing the URL resets the state and resolves an open incident (an `incident.resolved` event is sent with the old URL). |
+| `DELETE /api/monitors/:id`                        | Delete with all history.                                                                                                                                                                                      |
+| `GET /api/monitors/:id/history?from&to`           | Hourly rollups, incidents, maintenance windows and events in a range (default last 7 days, at most 400). Times are ISO 8601 or epoch milliseconds.                                                            |
+| `GET /api/monitors/:id/export?format=csv&from&to` | Individual probes as CSV or JSON.                                                                                                                                                                             |
+| `POST /api/monitors/:id/maintenance`              | `{startsAt, endsAt, note}`; at most 31 days.                                                                                                                                                                  |
+| `DELETE /api/monitors/:id/maintenance/:windowId`  | Remove a window.                                                                                                                                                                                              |
+| `POST /api/monitors/:id/events`                   | `{kind: "deployment"                                                                                                                                                                                          | "dns-change" | "note", note, at}`; shown on the timeline. |
 
 ### Webhooks
 
