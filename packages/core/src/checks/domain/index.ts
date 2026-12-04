@@ -1,7 +1,9 @@
 import type { CheckModule } from '../../engine/registry.js';
+import { domainChecks } from './checks.js';
+import { en, sr } from './messages.js';
 
 export const domainModule: CheckModule = {
   name: 'domain',
-  checks: [],
-  messages: { en: { checks: {}, labels: {} }, sr: { checks: {}, labels: {} } },
+  checks: domainChecks,
+  messages: { en, sr },
 };
