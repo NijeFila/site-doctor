@@ -11,7 +11,7 @@ SITE_DOCTOR_STATIC_DIR=packages/web/dist node packages/server/bin/site-doctor-se
 From the release tarball of `@site-doctor/server` (it contains the web UI in `public/`):
 
 ```sh
-npm install ./site-doctor-server-1.0.0.tgz ./site-doctor-node-1.0.0.tgz ./site-doctor-core-1.0.0.tgz
+npm install ./site-doctor-server-1.1.0.tgz ./site-doctor-node-1.1.0.tgz ./site-doctor-core-1.1.0.tgz
 npx site-doctor-server
 ```
 

@@ -4,7 +4,7 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 report, snapshot and comparison formats have their own schema versions
 ([docs/report-format.md](docs/report-format.md)).
 
-## Unreleased
+## 1.1.0 – 2026-12-08
 
 - Monitors can list HTTP 4xx status codes that count as up, for a page behind a password
   (401). The new `acceptedStatuses` field (up to 10 codes from 400 to 499, none by default)

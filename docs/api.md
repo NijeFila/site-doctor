@@ -12,7 +12,7 @@ Endpoints marked **admin** need `Authorization: Bearer <SITE_DOCTOR_ADMIN_TOKEN>
 
 ### `GET /api/health`
 
-`{"ok": true, "version": "1.0.0", "monitoring": false}`
+`{"ok": true, "version": "1.1.0", "monitoring": false}`
 
 ### `GET /api/config`
 
@@ -120,7 +120,7 @@ per certificate), the server sends:
 ```http
 POST <webhookUrl>
 Content-Type: application/json
-User-Agent: SiteDoctor/1.0.0 webhook
+User-Agent: SiteDoctor/1.1.0 webhook
 X-Site-Doctor-Event: incident.opened
 X-Site-Doctor-Timestamp: 1796414124
 X-Site-Doctor-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>" with the webhook secret>

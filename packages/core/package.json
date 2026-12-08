@@ -1,6 +1,6 @@
 {
   "name": "@site-doctor/core",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Website, DNS, TLS and email-domain diagnostics engine. Platform-neutral: bring a network adapter.",
   "license": "Apache-2.0",
   "type": "module",

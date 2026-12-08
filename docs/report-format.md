@@ -11,7 +11,7 @@ increases the version. The TypeScript definitions in `packages/core/src/report/t
 {
   "schema": "site-doctor/report",
   "schemaVersion": 1,
-  "tool": { "name": "site-doctor", "version": "1.0.0" },
+  "tool": { "name": "site-doctor", "version": "1.1.0" },
   "id": "uuid",
   "locale": "en", // language the texts are in
   "profile": "site", // or "email"
@@ -58,7 +58,7 @@ people and may be reworded between releases.
 {
   "schema": "site-doctor/snapshot",
   "schemaVersion": 1,
-  "tool": { "name": "site-doctor", "version": "1.0.0" },
+  "tool": { "name": "site-doctor", "version": "1.1.0" },
   "id": "uuid",
   "createdAt": "ISO time",
   "label": "before move",

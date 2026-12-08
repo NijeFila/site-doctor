@@ -1,6 +1,6 @@
 {
   "name": "@site-doctor/cli",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Command-line interface for Site Doctor.",
   "license": "Apache-2.0",
   "type": "module",

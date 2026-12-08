@@ -1,6 +1,6 @@
 {
   "name": "@site-doctor/node",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Node.js network adapter for Site Doctor: SSRF-safe HTTP, DNS and TLS with address pinning and limits.",
   "license": "Apache-2.0",
   "type": "module",
