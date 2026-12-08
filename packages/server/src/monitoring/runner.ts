@@ -107,7 +107,11 @@ export class MonitorRunner {
 
   async runMonitor(claimed: Monitor): Promise<void> {
     const signal = this.controller.signal;
-    const { result, attempts } = await this.probeWithRetry(claimed.url, signal);
+    const { result, attempts } = await this.probeWithRetry(
+      claimed.url,
+      claimed.acceptedStatuses,
+      signal,
+    );
     if (signal.aborted) return;
     // The monitor may have been edited or deleted while the probe ran (it can take minutes).
     // A result for an old URL must not land on the new one.
@@ -136,6 +140,7 @@ export class MonitorRunner {
    */
   private async probeWithRetry(
     url: string,
+    acceptedStatuses: readonly number[],
     signal: AbortSignal,
   ): Promise<{ result: ProbeResult; attempts: number }> {
     const clock = () => new Date(this.now());
@@ -148,6 +153,7 @@ export class MonitorRunner {
         url,
         AbortSignal.any([signal, deadline]),
         clock,
+        acceptedStatuses,
       );
       if (deadline.aborted && !signal.aborted && result.outcome === 'unknown') {
         return { ...result, outcome: 'down', error: 'timeout:probe-deadline' };

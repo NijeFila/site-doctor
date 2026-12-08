@@ -14,6 +14,8 @@ export interface Monitor {
   failThreshold: number;
   recoverThreshold: number;
   webhookUrl: string | null;
+  /** HTTP 4xx codes that count as up, for example 401 for a page behind a password. */
+  acceptedStatuses: number[];
   createdAt: string;
   state: MonitorState;
   consecutiveDown: number;
@@ -30,6 +32,7 @@ export interface MonitorInput {
   failThreshold?: number;
   recoverThreshold?: number;
   webhookUrl?: string | null;
+  acceptedStatuses?: number[];
 }
 
 interface MonitorRow {
@@ -42,6 +45,7 @@ interface MonitorRow {
   recover_threshold: number;
   webhook_url: string | null;
   webhook_secret: string | null;
+  accepted_statuses: string;
   created_at: number;
   next_run_at: number;
   state: MonitorState;
@@ -55,6 +59,20 @@ interface MonitorRow {
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
+/** Reads the stored list; anything that is not a JSON array of 4xx integers is dropped. */
+function parseAcceptedStatuses(stored: string): number[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stored);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (code): code is number => Number.isInteger(code) && code >= 400 && code <= 499,
+  );
+}
+
 function toMonitor(row: MonitorRow): Monitor {
   return {
     id: row.id,
@@ -65,6 +83,7 @@ function toMonitor(row: MonitorRow): Monitor {
     failThreshold: row.fail_threshold,
     recoverThreshold: row.recover_threshold,
     webhookUrl: row.webhook_url,
+    acceptedStatuses: parseAcceptedStatuses(row.accepted_statuses),
     createdAt: new Date(row.created_at).toISOString(),
     state: row.state,
     consecutiveDown: row.consecutive_down,
@@ -139,8 +158,8 @@ export class MonitorStore {
     const secret = input.webhookUrl ? randomBytes(32).toString('hex') : null;
     this.db
       .prepare(
-        `INSERT INTO monitors (id, name, url, interval_s, enabled, fail_threshold, recover_threshold, webhook_url, webhook_secret, created_at, next_run_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO monitors (id, name, url, interval_s, enabled, fail_threshold, recover_threshold, webhook_url, webhook_secret, accepted_statuses, created_at, next_run_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -152,6 +171,7 @@ export class MonitorStore {
         input.recoverThreshold ?? 2,
         input.webhookUrl ?? null,
         secret,
+        JSON.stringify(input.acceptedStatuses ?? []),
         created,
         created,
       );
@@ -188,7 +208,7 @@ export class MonitorStore {
     this.db
       .prepare(
         `UPDATE monitors SET name = ?, url = ?, interval_s = ?, enabled = ?, fail_threshold = ?, recover_threshold = ?,
-         webhook_url = ?, webhook_secret = ? WHERE id = ?`,
+         webhook_url = ?, webhook_secret = ?, accepted_statuses = ? WHERE id = ?`,
       )
       .run(
         patch.name ?? current.name,
@@ -199,6 +219,9 @@ export class MonitorStore {
         patch.recoverThreshold ?? current.recover_threshold,
         patch.webhookUrl === undefined ? current.webhook_url : patch.webhookUrl,
         storedSecret,
+        patch.acceptedStatuses === undefined
+          ? current.accepted_statuses
+          : JSON.stringify(patch.acceptedStatuses),
         id,
       );
     if (patch.url !== undefined && patch.url !== current.url) {

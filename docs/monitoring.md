@@ -11,9 +11,10 @@ redirects (each one checked against the address policy), and reads at most 64 Ki
 final response. Each attempt has an overall limit of 30 seconds, redirects included. The
 result is:
 
-- **up**: the final response has a status below 400;
-- **down**: a status of 400 or more, a redirect loop, or a failure that says something about
-  the site: the name does not exist, the server refuses or times out, the TLS handshake fails,
+- **up**: the final response has a status below 400, or a 4xx status the monitor lists as
+  accepted (see below);
+- **down**: a status of 400 or more that is not accepted, a redirect loop, or a failure that
+  says something about the site: the name does not exist, the server refuses or times out, the TLS handshake fails,
   the name resolves to a private address;
 - **unknown**: a failure that says something about us: our resolver timed out, the server was
   at its own capacity limit, the probe was cancelled during shutdown.
@@ -27,6 +28,23 @@ The canary uses DNS rather than fetching a well-known website, so it puts no loa
 
 Every HTTPS monitor also has its certificate read every six hours. When fewer than 14 days
 are left, a `certificate.expiring` event is sent once for that certificate.
+
+## Accepted statuses
+
+Some pages are meant to answer with an error status. A site whose home page is behind a
+password answers `401` to every visitor who has not signed in, and that is the site working.
+Without help, the monitor would call it down and keep an incident open for ever.
+
+A monitor can therefore list HTTP status codes in `acceptedStatuses`, up to 10 distinct codes
+from 400 to 499. When the final response (after redirects) has one of them, the probe is
+`up`. It is recorded with the real status code, for example 401, and no error, so the history
+and the CSV export still show what the server answered. Everything else is unchanged: any
+other 4xx is down, a 5xx is down and cannot be accepted (it means the server failed), and
+timeouts, TLS errors and redirect loops are judged as before.
+
+The list is a per-monitor setting. Editing it does not reset the monitor or close an open
+incident, unlike a change of URL: the next probes use the new list, and an incident that was
+open only because of a 401 resolves after the usual number of up probes.
 
 ## Incidents
 

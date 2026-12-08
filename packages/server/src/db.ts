@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
  * Schema migrations, applied in order and recorded in `PRAGMA user_version`. Never edit a
  * released migration; add a new one.
  */
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE reports (
     id TEXT PRIMARY KEY,
@@ -106,6 +106,10 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   CREATE INDEX deliveries_pending ON deliveries (next_attempt_at) WHERE delivered_at IS NULL;
+  `,
+  // 1.1.0: HTTP 4xx codes that count as up, a JSON array of integers. Existing monitors get [].
+  `
+  ALTER TABLE monitors ADD COLUMN accepted_statuses TEXT NOT NULL DEFAULT '[]';
   `,
 ];
 

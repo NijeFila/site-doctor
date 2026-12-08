@@ -3,9 +3,11 @@ import { NetError, type NetworkAdapter } from '@site-doctor/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FakeNet } from '../../core/test/helpers/fake-net.js';
 import { probesCsv } from '../src/http/monitors.js';
+import { probeOnce } from '../src/monitoring/probe.js';
 import { advance, summarize } from '../src/monitoring/state.js';
 import { signature, validateWebhookUrl } from '../src/monitoring/webhooks.js';
-import { auth, testServer, type TestServer } from './helpers.js';
+import { fakeNet } from '../../core/test/helpers/fake-net.js';
+import { auth, healthySite, testServer, type TestServer } from './helpers.js';
 
 const MINUTE = 60_000;
 
@@ -375,5 +377,234 @@ describe('monitoring runner robustness', () => {
       outcome: 'down',
       error: 'timeout:probe-deadline',
     });
+  });
+});
+
+describe('accepted statuses', () => {
+  const url = 'https://example.com/';
+
+  async function probes(s: TestServer, id: string) {
+    const response = await s.app.inject({
+      url: `/api/monitors/${id}/export?format=json`,
+      headers: auth,
+    });
+    return response.json().probes as {
+      outcome: string;
+      status: number | null;
+      error: string | null;
+    }[];
+  }
+
+  it('judges a 4xx as down unless the monitor lists it, and records the real status', async () => {
+    const judge = async (status: number, accepted: number[]) => {
+      const site = healthySite();
+      site.http![url] = { status, headers: {} };
+      return probeOnce(
+        fakeNet(site),
+        url,
+        new AbortController().signal,
+        () => new Date('2026-12-08T12:00:00Z'),
+        accepted,
+      );
+    };
+    expect(await judge(401, [])).toMatchObject({ outcome: 'down', status: 401, error: 'http_401' });
+    expect(await judge(401, [401])).toMatchObject({ outcome: 'up', status: 401, error: null });
+    expect(await judge(401, [403, 401])).toMatchObject({ outcome: 'up', status: 401, error: null });
+    expect(await judge(403, [401])).toMatchObject({
+      outcome: 'down',
+      status: 403,
+      error: 'http_403',
+    });
+    expect(await judge(404, [401])).toMatchObject({ outcome: 'down', status: 404 });
+    // Whatever the stored list says, a server error is never accepted.
+    expect(await judge(503, [503])).toMatchObject({
+      outcome: 'down',
+      status: 503,
+      error: 'http_503',
+    });
+  });
+
+  it('keeps a password-protected page down by default and up when 401 is accepted', async () => {
+    server = await testServer();
+    server.site.http![url] = { status: 401, headers: {} };
+    const plain = await createMonitor(server);
+    const accepting = await createMonitor(server, {
+      name: 'Behind a password',
+      acceptedStatuses: [401],
+    });
+    await server.runner!.tick();
+    await step(server);
+    await step(server);
+
+    expect((await probes(server, plain.monitor.id)).at(-1)).toMatchObject({
+      outcome: 'down',
+      status: 401,
+      error: 'http_401',
+    });
+    expect(await probes(server, accepting.monitor.id)).toEqual(
+      Array.from({ length: 3 }, () => ({
+        at: expect.any(String),
+        outcome: 'up',
+        maintenance: false,
+        attempts: 1,
+        status: 401,
+        error: null,
+        ttfbMs: expect.any(Number),
+        totalMs: expect.any(Number),
+      })),
+    );
+    const list = (await server.app.inject({ url: '/api/monitors', headers: auth })).json();
+    const states = Object.fromEntries(
+      list.monitors.map((m: { id: string; state: string }) => [m.id, m.state]),
+    );
+    expect(states).toEqual({ [plain.monitor.id]: 'down', [accepting.monitor.id]: 'up' });
+    // Only the monitor that does not accept 401 opened an incident.
+    expect(server.webhooks.map((w) => JSON.parse(w.body).monitor.id)).toEqual([plain.monitor.id]);
+  });
+
+  it('keeps a 403 down when only 401 is accepted', async () => {
+    server = await testServer();
+    server.site.http![url] = { status: 403, headers: {} };
+    const { monitor } = await createMonitor(server, { acceptedStatuses: [401] });
+    await server.runner!.tick();
+    await step(server);
+    expect((await probes(server, monitor.id)).at(-1)).toMatchObject({
+      outcome: 'down',
+      status: 403,
+      error: 'http_403',
+    });
+    expect(server.webhooks.map((w) => w.event)).toEqual(['incident.opened']);
+  });
+
+  it('does not reset the state or close the incident when the list is changed', async () => {
+    server = await testServer();
+    server.site.http![url] = { status: 401, headers: {} };
+    const { monitor } = await createMonitor(server);
+    await step(server);
+    await step(server);
+    expect(server.webhooks.map((w) => w.event)).toEqual(['incident.opened']);
+
+    const patched = await server.app.inject({
+      method: 'PATCH',
+      url: `/api/monitors/${monitor.id}`,
+      headers: auth,
+      payload: { acceptedStatuses: [401] },
+    });
+    expect(patched.statusCode).toBe(200);
+    expect(patched.json().monitor).toMatchObject({
+      state: 'down',
+      consecutiveDown: 2,
+      acceptedStatuses: [401],
+    });
+    const detail = (
+      await server.app.inject({ url: `/api/monitors/${monitor.id}`, headers: auth })
+    ).json();
+    expect(detail.openIncident).not.toBeNull();
+    expect(server.webhooks.map((w) => w.event)).toEqual(['incident.opened']);
+
+    // The next probes judge with the new list and recover the monitor the usual way.
+    await step(server);
+    expect(server.webhooks.map((w) => w.event)).toEqual(['incident.opened']);
+    await step(server);
+    expect(server.webhooks.map((w) => w.event)).toEqual(['incident.opened', 'incident.resolved']);
+    expect(
+      (await server.app.inject({ url: `/api/monitors/${monitor.id}`, headers: auth })).json()
+        .monitor.state,
+    ).toBe('up');
+  });
+});
+
+describe('accepted statuses API', () => {
+  const create = (s: TestServer, payload: Record<string, unknown>) =>
+    s.app.inject({
+      method: 'POST',
+      url: '/api/monitors',
+      headers: auth,
+      payload: { name: 'x', url: 'https://example.com/', intervalSeconds: 60, ...payload },
+    });
+  const patch = (s: TestServer, id: string, payload: Record<string, unknown>) =>
+    s.app.inject({
+      method: 'PATCH',
+      url: `/api/monitors/${id}`,
+      headers: auth,
+      payload,
+    });
+
+  it('defaults to an empty list and returns the field in every monitor representation', async () => {
+    server = await testServer();
+    const created = await create(server, {});
+    expect(created.statusCode).toBe(201);
+    expect(created.json().monitor.acceptedStatuses).toEqual([]);
+    const { id } = created.json().monitor as { id: string };
+
+    const withList = await create(server, { acceptedStatuses: [401, 403] });
+    expect(withList.statusCode).toBe(201);
+    expect(withList.json().monitor.acceptedStatuses).toEqual([401, 403]);
+
+    const list = (await server.app.inject({ url: '/api/monitors', headers: auth })).json();
+    expect(list.monitors.map((m: { acceptedStatuses: number[] }) => m.acceptedStatuses)).toEqual([
+      [],
+      [401, 403],
+    ]);
+    const detail = (await server.app.inject({ url: `/api/monitors/${id}`, headers: auth })).json();
+    expect(detail.monitor.acceptedStatuses).toEqual([]);
+  });
+
+  it('changes the list with PATCH, leaves it alone for other edits, and clears it with []', async () => {
+    server = await testServer();
+    const { monitor } = (await create(server, { acceptedStatuses: [401] })).json();
+
+    const renamed = await patch(server, monitor.id, { name: 'Renamed' });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json().monitor).toMatchObject({ name: 'Renamed', acceptedStatuses: [401] });
+
+    const changed = await patch(server, monitor.id, { acceptedStatuses: [403, 429] });
+    expect(changed.json().monitor.acceptedStatuses).toEqual([403, 429]);
+    expect(
+      (await server.app.inject({ url: `/api/monitors/${monitor.id}`, headers: auth })).json()
+        .monitor.acceptedStatuses,
+    ).toEqual([403, 429]);
+
+    const cleared = await patch(server, monitor.id, { acceptedStatuses: [] });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().monitor.acceptedStatuses).toEqual([]);
+  });
+
+  it('refuses codes outside 400 to 499, non-integers, duplicates and long lists', async () => {
+    server = await testServer();
+    const { monitor } = (await create(server, {})).json();
+    const refused = [
+      [399],
+      [500],
+      [200],
+      [0],
+      [-401],
+      [401.5],
+      ['abc'],
+      [null],
+      [401, 401],
+      [401, 403, 401],
+      [400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410],
+    ];
+    for (const acceptedStatuses of refused) {
+      const body = { acceptedStatuses };
+      for (const response of [await create(server, body), await patch(server, monitor.id, body)]) {
+        expect(response.statusCode, JSON.stringify(acceptedStatuses)).toBe(400);
+        expect(response.json().message).toContain('acceptedStatuses');
+      }
+    }
+    // Exactly ten distinct codes at both ends of the range are fine.
+    const ten = [400, 401, 402, 403, 404, 405, 406, 407, 408, 499];
+    expect((await create(server, { acceptedStatuses: ten })).statusCode).toBe(201);
+    // A refused change left the stored list untouched.
+    expect(
+      (await server.app.inject({ url: `/api/monitors/${monitor.id}`, headers: auth })).json()
+        .monitor.acceptedStatuses,
+    ).toEqual([]);
+  });
+
+  it('still refuses unknown fields', async () => {
+    server = await testServer();
+    expect((await create(server, { acceptedStatus: [401] })).statusCode).toBe(400);
   });
 });

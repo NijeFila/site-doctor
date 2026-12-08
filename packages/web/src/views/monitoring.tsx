@@ -3,6 +3,7 @@ import { ApiError, download, request, type ServerInfo } from '../api.js';
 import { AvailabilityChart, type HourBucket } from '../components/availability-chart.js';
 import { formatDateTime, formatPercent, useI18n } from '../i18n.js';
 import { href } from '../router.js';
+import { parseStatusCodes } from '../status-codes.js';
 
 interface Monitor {
   id: string;
@@ -11,6 +12,7 @@ interface Monitor {
   intervalSeconds: number;
   enabled: boolean;
   webhookUrl: string | null;
+  acceptedStatuses: number[];
   state: 'pending' | 'up' | 'down' | 'unknown';
   lastProbeAt: string | null;
   certificate: { notAfter: string | null };
@@ -184,15 +186,29 @@ function MonitorList({ token, onSignOut }: { token: string; onSignOut: () => voi
 
 function CreateMonitor({ token, onCreated }: { token: string; onCreated: () => void }) {
   const { t } = useI18n();
-  const [form, setForm] = useState({ name: '', url: '', intervalSeconds: '300', webhookUrl: '' });
+  const [form, setForm] = useState({
+    name: '',
+    url: '',
+    intervalSeconds: '300',
+    webhookUrl: '',
+    acceptedStatuses: '',
+  });
   const [secret, setSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [statusesError, setStatusesError] = useState<string | null>(null);
   const set = (key: keyof typeof form) => (e: Event) =>
     setForm({ ...form, [key]: (e.currentTarget as HTMLInputElement).value });
 
   const submit = async (event: Event) => {
     event.preventDefault();
     setError(null);
+    const statuses = parseStatusCodes(form.acceptedStatuses);
+    if ('error' in statuses) {
+      setStatusesError(t.monitoring.acceptedStatusesErrors[statuses.error] ?? t.common.error);
+      document.getElementById('m-statuses')?.focus();
+      return;
+    }
+    setStatusesError(null);
     try {
       const created = await request<{ webhookSecret: string | null }>('/api/monitors', {
         method: 'POST',
@@ -202,10 +218,17 @@ function CreateMonitor({ token, onCreated }: { token: string; onCreated: () => v
           url: form.url.trim(),
           intervalSeconds: Number(form.intervalSeconds),
           ...(form.webhookUrl.trim() === '' ? {} : { webhookUrl: form.webhookUrl.trim() }),
+          ...(statuses.codes.length === 0 ? {} : { acceptedStatuses: statuses.codes }),
         }),
       });
       setSecret(created.webhookSecret);
-      setForm({ name: '', url: '', intervalSeconds: form.intervalSeconds, webhookUrl: '' });
+      setForm({
+        name: '',
+        url: '',
+        intervalSeconds: form.intervalSeconds,
+        webhookUrl: '',
+        acceptedStatuses: '',
+      });
       onCreated();
     } catch (e) {
       setError(e instanceof ApiError ? (t.targetErrors[e.code] ?? e.message) : t.scan.network);
@@ -259,6 +282,31 @@ function CreateMonitor({ token, onCreated }: { token: string; onCreated: () => v
             onInput={set('webhookUrl')}
             aria-describedby="m-webhook-hint"
           />
+        </div>
+        <div class="field">
+          <label for="m-statuses">{t.monitoring.acceptedStatusesField}</label>
+          <p class="hint" id="m-statuses-hint">
+            {t.monitoring.acceptedStatusesHint}
+          </p>
+          <input
+            id="m-statuses"
+            autoComplete="off"
+            spellcheck={false}
+            value={form.acceptedStatuses}
+            onInput={(e) => {
+              set('acceptedStatuses')(e);
+              setStatusesError(null);
+            }}
+            aria-describedby={
+              statusesError === null ? 'm-statuses-hint' : 'm-statuses-hint m-statuses-error'
+            }
+            aria-invalid={statusesError !== null}
+          />
+          {statusesError !== null && (
+            <p class="field-error" id="m-statuses-error" role="alert">
+              {statusesError}
+            </p>
+          )}
         </div>
         <button type="submit">{t.monitoring.create}</button>
         {error !== null && (
@@ -412,6 +460,11 @@ function MonitorDetail({ token, id }: { token: string; id: string }) {
           </span>
         )}
       </p>
+      {m.acceptedStatuses.length > 0 && (
+        <p class="muted small">
+          {t.monitoring.acceptedStatuses}: {m.acceptedStatuses.join(', ')}
+        </p>
+      )}
       {m.certificate.notAfter !== null && (
         <p class="muted small">
           {t.monitoring.certificate}: {formatDateTime(m.certificate.notAfter, locale)}

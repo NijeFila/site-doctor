@@ -205,6 +205,16 @@ const en = {
     seconds: 'seconds',
     webhook: 'Webhook URL (optional)',
     webhookHint: 'HTTPS on port 443. Requests are signed; the secret is shown once after saving.',
+    acceptedStatuses: 'Accepted status codes',
+    acceptedStatusesField: 'Accepted status codes (optional)',
+    acceptedStatusesHint:
+      'HTTP 4xx codes that count as up, separated by commas. For a page behind a password, enter 401. Up to 10.',
+    acceptedStatusesErrors: {
+      format: 'Use whole numbers separated by commas, for example 401, 403.',
+      range: 'Each code must be between 400 and 499.',
+      duplicate: 'List each code only once.',
+      count: 'List at most 10 codes.',
+    } as Record<string, string>,
     create: 'Add monitor',
     secretOnce: 'Webhook secret. Copy it now; it will not be shown again:',
     states: {
@@ -472,6 +482,16 @@ const sr: Strings = {
     webhook: 'Webhook URL (opciono)',
     webhookHint:
       'HTTPS na portu 443. Zahtevi su potpisani; tajni ključ se prikazuje jednom, posle čuvanja.',
+    acceptedStatuses: 'Prihvaćeni kodovi stanja',
+    acceptedStatusesField: 'Prihvaćeni kodovi stanja (opciono)',
+    acceptedStatusesHint:
+      'HTTP 4xx kodovi koji se računaju kao da sajt radi, odvojeni zarezima. Za stranicu zaštićenu lozinkom upišite 401. Najviše 10.',
+    acceptedStatusesErrors: {
+      format: 'Upišite cele brojeve odvojene zarezima, na primer 401, 403.',
+      range: 'Svaki kod mora biti između 400 i 499.',
+      duplicate: 'Svaki kod navedite samo jednom.',
+      count: 'Navedite najviše 10 kodova.',
+    },
     create: 'Dodaj nadzor',
     secretOnce: 'Tajni ključ za webhook. Kopirajte ga sada; neće biti ponovo prikazan:',
     states: { pending: 'Čeka prvu proveru', up: 'Radi', down: 'Ne radi', unknown: 'Nepoznato' },

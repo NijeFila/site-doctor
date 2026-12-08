@@ -145,6 +145,10 @@ test('opens monitoring with the admin token and adds a monitor', async ({ page }
   await page.getByRole('button', { name: 'Open monitoring' }).click();
   await page.getByLabel('Name').fill(`Shop ${test.info().project.name}`);
   await page.getByLabel('Address to check').fill('https://example.com/');
+  await page.getByLabel('Accepted status codes (optional)').fill('401, 500');
+  await page.getByRole('button', { name: 'Add monitor' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Each code must be between 400 and 499.');
+  await page.getByLabel('Accepted status codes (optional)').fill('401, 403');
   await page.getByRole('button', { name: 'Add monitor' }).click();
   const link = page.getByRole('link', { name: new RegExp(`Shop ${test.info().project.name}`) });
   await expect(link).toBeVisible();
@@ -152,6 +156,7 @@ test('opens monitoring with the admin token and adds a monitor', async ({ page }
   await expect(
     page.getByRole('heading', { name: `Shop ${test.info().project.name}` }),
   ).toBeVisible();
+  await expect(page.getByText('Accepted status codes: 401, 403')).toBeVisible();
   await expect(page.getByRole('img', { name: /Availability 7 days/ })).toBeVisible();
   await expectAccessible(page);
   await noHorizontalScroll(page);

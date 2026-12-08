@@ -23,6 +23,14 @@ const monitorProperties = {
   failThreshold: { type: 'integer', minimum: 1, maximum: 10 },
   recoverThreshold: { type: 'integer', minimum: 1, maximum: 10 },
   webhookUrl: { type: ['string', 'null'], maxLength: 2048 },
+  // No schema `default` here: Fastify would fill it into every PATCH and wipe the stored list.
+  // A monitor created without the field gets [] in the store.
+  acceptedStatuses: {
+    type: 'array',
+    items: { type: 'integer', minimum: 400, maximum: 499 },
+    uniqueItems: true,
+    maxItems: 10,
+  },
 } as const;
 
 const idParams = {

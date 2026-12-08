@@ -6,6 +6,12 @@ report, snapshot and comparison formats have their own schema versions
 
 ## Unreleased
 
+- Monitors can list HTTP 4xx status codes that count as up, for a page behind a password
+  (401). The new `acceptedStatuses` field (up to 10 codes from 400 to 499, none by default)
+  is accepted when a monitor is created or changed, is returned with every monitor, and can
+  be entered in the monitoring form. A probe that gets one of those codes is up and still
+  records the real status; other 4xx and all 5xx statuses stay down. Changing the list does
+  not reset the monitor or close an incident. Existing databases are upgraded in place.
 - Fixed: `pnpm build` built nothing on Linux and macOS, because the shell expanded the
   package filter. The 1.0.0 release tarballs are not affected.
 - The release script refuses to build when package versions disagree.

@@ -24,13 +24,16 @@ const PROBE_TIMEOUT_MS = 15_000;
 /**
  * One availability probe: GET the monitored URL, follow up to five redirects, and judge the
  * final status. A failure that only says something about us (our resolver, our capacity, a
- * cancelled request) is `unknown`, never `down`.
+ * cancelled request) is `unknown`, never `down`. A 4xx status listed in `acceptedStatuses`
+ * counts as up (a page behind a password answers 401 and works as intended); the status is
+ * still recorded as received. A 5xx is never accepted: it is the server failing.
  */
 export async function probeOnce(
   adapter: NetworkAdapter,
   url: string,
   signal: AbortSignal,
   clock: () => Date,
+  acceptedStatuses: readonly number[] = [],
 ): Promise<ProbeResult> {
   const started = performance.now();
   const target = parseTarget(url, 'site');
@@ -77,7 +80,9 @@ export async function probeOnce(
     };
   }
   const ttfbMs = Math.round(chain.hops[0]?.timings.ttfbMs ?? 0);
-  if (last.status >= 400)
+  const accepted =
+    last.status >= 400 && last.status < 500 && acceptedStatuses.includes(last.status);
+  if (last.status >= 400 && !accepted)
     return { outcome: 'down', status: last.status, error: `http_${last.status}`, ttfbMs, totalMs };
   return { outcome: 'up', status: last.status, error: null, ttfbMs, totalMs };
 }
