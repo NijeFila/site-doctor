@@ -136,8 +136,8 @@ Profiles: site
 
 | Outcome | Summary |
 | --- | --- |
-| `ok` | The certificate uses a {key} key and a current signature algorithm. |
-| `weak-key` | The certificate uses a {key} key, which is too short to be considered secure. |
+| `ok` | The certificate key ({key}) and its signature algorithm are current. |
+| `weak-key` | The certificate key ({key}) is too short to be considered secure. |
 | `weak-signature` | The certificate is signed with {signature}, an algorithm browsers no longer accept. |
 | `no-certificate` | No certificate could be read. See “Certificate is trusted” for the reason. |
 | `not-measured` | The TLS handshake could not be completed on our side, so this says nothing about your certificate. |
@@ -589,6 +589,8 @@ Profiles: site
 | `too-large` | robots.txt is larger than 500 KiB; crawlers ignore everything after that point. |
 | `syntax` | Some lines in robots.txt cannot be understood by crawlers: {lines}. |
 | `not-measured` | robots.txt could not be fetched on our side this time. |
+| `no-page` | The website could not be reached, so robots.txt could not be read either. See “Website responds”. |
+| `refused` | Bot protection or a firewall turned Site Doctor away, here and on the start page, so robots.txt could not be read as crawlers see it. |
 
 ### `seo.sitemap`: XML sitemap
 
@@ -596,8 +598,8 @@ Profiles: site
 
 | Outcome | Summary |
 | --- | --- |
-| `ok` | The sitemap is valid and lists N URLs; the sampled URLs load and may be indexed. |
-| `ok-undeclared` | A valid sitemap exists at the default address (N URLs), but robots.txt does not mention it. |
+| `ok` | The sitemap is valid. It lists N URLs. |
+| `ok-undeclared` | A valid sitemap exists at the default address, but robots.txt does not mention it. It lists N URLs. |
 | `none` | No sitemap was found. Small, well-linked sites do not need one; it helps search engines find pages on larger sites. |
 | `unreadable` | The sitemap could not be read: {problems}. |
 | `too-large` | The sitemap is larger than the inspection limit, so it was not checked. |
@@ -607,6 +609,8 @@ Profiles: site
 | `cross-host` | The sitemap lists URLs on another host. Search engines ignore those unless that host vouches for this sitemap. |
 | `minor` | The sitemap works but has small issues: {problems}. |
 | `not-measured` | robots.txt could not be read, so sitemaps could not be located. |
+| `no-page` | The website could not be reached, so its sitemap could not be checked. See “Website responds”. |
+| `refused` | The sitemap turned Site Doctor away ({files}). Search engines may be treated differently, so this is not a verdict. |
 
 Limitations: Up to three sitemap files and five listed URLs are checked; this is a sample, not a crawl.
 
@@ -635,6 +639,7 @@ Profiles: site
 | `blocked` | robots.txt blocks {blocked} from the page. Blocked pages drop out of search results or appear without a description. |
 | `partly-blocked` | robots.txt blocks {blocked}. Google and Bing may crawl the page. |
 | `not-measured` | robots.txt could not be read on our side, so access could not be evaluated. |
+| `no-page` | The website could not be reached, so robots.txt could not be read either. See “Website responds”. |
 
 Limitations: Site Doctor fetches pages as itself and never pretends to be a crawler. Firewalls, CDNs or bot protection that treat crawlers by user agent or IP address may show them something different.
 
@@ -647,6 +652,7 @@ Profiles: site
 | `allowed` | Crawlers that index pages for AI search answers (OpenAI, Anthropic, Perplexity) may fetch the page. |
 | `blocked` | robots.txt blocks {blocked}. Those services cannot read the page to show or cite it in their answers. |
 | `not-measured` | robots.txt could not be read on our side, so access could not be evaluated. |
+| `no-page` | The website could not be reached, so robots.txt could not be read either. See “Website responds”. |
 
 Limitations: Site Doctor fetches pages as itself and never pretends to be a crawler. Firewalls, CDNs or bot protection that treat crawlers by user agent or IP address may show them something different. Being accessible does not mean a service will use, cite or recommend the site.
 
@@ -660,6 +666,7 @@ Profiles: site
 | `blocked` | robots.txt blocks all listed training crawlers and training-use tokens. Whether to allow them is your choice. |
 | `mixed` | robots.txt blocks {blocked} and allows {allowed}. Whether to allow them is your choice. |
 | `not-measured` | robots.txt could not be read on our side, so access could not be evaluated. |
+| `no-page` | The website could not be reached, so robots.txt could not be read either. See “Website responds”. |
 
 Limitations: Site Doctor fetches pages as itself and never pretends to be a crawler. Firewalls, CDNs or bot protection that treat crawlers by user agent or IP address may show them something different. Blocking applies to future crawling; it does not remove content collected earlier.
 
@@ -672,6 +679,7 @@ Profiles: site
 | `allowed` | Assistants fetching the page because someone asked are not blocked by robots.txt. Their operators state that {mayIgnore} may not follow robots.txt anyway. |
 | `some-blocked` | robots.txt blocks {blocked}. Their operators state that {mayIgnore} may not follow robots.txt for user requests, so the block may not be honored. |
 | `not-measured` | robots.txt could not be read on our side, so access could not be evaluated. |
+| `no-page` | The website could not be reached, so robots.txt could not be read either. See “Website responds”. |
 
 Limitations: Site Doctor fetches pages as itself and never pretends to be a crawler. Firewalls, CDNs or bot protection that treat crawlers by user agent or IP address may show them something different.
 
@@ -701,7 +709,7 @@ Profiles: site
 | `missing` | The site does not send Strict-Transport-Security. A visitor who follows an http:// link can be intercepted before the redirect to HTTPS. |
 | `invalid` | Strict-Transport-Security has no valid max-age, so browsers ignore it. |
 | `disabled` | Strict-Transport-Security is sent with max-age=0, which switches the protection off. |
-| `short` | HSTS is set for only N days, so the protection lapses quickly between visits. |
+| `short` | HSTS is set for only N seconds, so the protection lapses quickly between visits. |
 | `not-https` | The page is not served over HTTPS, so HSTS does not apply. See “HTTP visitors are sent to HTTPS”. |
 | `no-page` | The page could not be loaded, so its headers were not inspected. |
 
