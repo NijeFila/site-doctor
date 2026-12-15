@@ -1,10 +1,13 @@
 import {
   num,
+  pluralEn,
+  pluralSr,
   str,
   type MessageBundle,
   type OutcomeMessages,
   type TranslationOf,
 } from '../../i18n/catalog.js';
+import type { MessageParams } from '../../report/types.js';
 
 const HTML_ONLY_EN =
   'Based on the HTML the server sends, without running JavaScript. Content added by scripts is not seen here.';
@@ -34,6 +37,27 @@ const pageSr: PageShared = {
       'Umesto sajta je odgovorila stranica zaštite od botova, pa prava stranica nije pregledana.',
   },
 };
+
+/** "Lists 120 URLs; the sampled URLs load", adjusted for unread files and empty samples. */
+function sitemapCountEn(p: MessageParams): string {
+  const urls = pluralEn(num(p, 'urls'), 'URL', 'URLs');
+  const counted =
+    num(p, 'unread') > 0
+      ? `The ${pluralEn(num(p, 'read'), 'file', 'files')} checked list ${urls}; ${num(p, 'unread')} more were not opened.`
+      : `It lists ${urls}.`;
+  return num(p, 'urls') > 0 ? `${counted} The sampled URLs load and may be indexed.` : counted;
+}
+
+function sitemapCountSr(p: MessageParams): string {
+  const urls = pluralSr(num(p, 'urls'), 'adresu', 'adrese', 'adresa');
+  const counted =
+    num(p, 'unread') > 0
+      ? `Proverene datoteke (${num(p, 'read')}) navode ${urls}; još ${num(p, 'unread')} nije otvoreno.`
+      : `Navodi ${urls}.`;
+  return num(p, 'urls') > 0
+    ? `${counted} Uzorkovane adrese se učitavaju i mogu da se indeksiraju.`
+    : counted;
+}
 
 export const en = {
   checks: {
@@ -333,6 +357,14 @@ export const en = {
             'Fix these lines; rules must follow a User-agent line and use “Directive: value”.',
         },
         'not-measured': { summary: 'robots.txt could not be fetched on our side this time.' },
+        'no-page': {
+          summary:
+            'The website could not be reached, so robots.txt could not be read either. See “Website responds”.',
+        },
+        refused: {
+          summary:
+            'Bot protection or a firewall turned Site Doctor away, here and on the start page, so robots.txt could not be read as crawlers see it.',
+        },
       },
     },
     'seo.sitemap': {
@@ -341,13 +373,10 @@ export const en = {
         'Up to three sitemap files and five listed URLs are checked; this is a sample, not a crawl.',
       ],
       outcomes: {
-        ok: {
-          summary: (p) =>
-            `The sitemap is valid and lists ${num(p, 'urls')} URLs; the sampled URLs load and may be indexed.`,
-        },
+        ok: { summary: (p) => `The sitemap is valid. ${sitemapCountEn(p)}` },
         'ok-undeclared': {
           summary: (p) =>
-            `A valid sitemap exists at the default address (${num(p, 'urls')} URLs), but robots.txt does not mention it.`,
+            `A valid sitemap exists at the default address, but robots.txt does not mention it. ${sitemapCountEn(p)}`,
           action: 'Add a “Sitemap: <address>” line to robots.txt so all crawlers find it.',
         },
         none: {
@@ -389,6 +418,14 @@ export const en = {
         },
         'not-measured': {
           summary: 'robots.txt could not be read, so sitemaps could not be located.',
+        },
+        'no-page': {
+          summary:
+            'The website could not be reached, so its sitemap could not be checked. See “Website responds”.',
+        },
+        refused: {
+          summary: (p) =>
+            `The sitemap turned Site Doctor away (${str(p, 'files')}). Bot protection or a firewall may treat search engines differently, so this is not a verdict.`,
         },
       },
     },
@@ -726,6 +763,14 @@ export const sr: TranslationOf<typeof en> = {
         'not-measured': {
           summary: 'robots.txt ovaj put nije mogao da se preuzme na našoj strani.',
         },
+        'no-page': {
+          summary:
+            'Sajt nije bio dostupan, pa ni robots.txt nije mogao da se pročita. Pogledajte „Sajt odgovara”.',
+        },
+        refused: {
+          summary:
+            'Zaštita od botova ili firewall odbili su Site Doctor, ovde i na početnoj stranici, pa robots.txt nije pročitan onako kako ga vide crawleri.',
+        },
       },
     },
     'seo.sitemap': {
@@ -734,13 +779,10 @@ export const sr: TranslationOf<typeof en> = {
         'Proverava se najviše tri sitemap datoteke i pet navedenih adresa; ovo je uzorak, a ne obilazak sajta.',
       ],
       outcomes: {
-        ok: {
-          summary: (p) =>
-            `Sitemap je ispravan i navodi ${num(p, 'urls')} adresa; uzorkovane adrese se učitavaju i mogu da se indeksiraju.`,
-        },
+        ok: { summary: (p) => `Sitemap je ispravan. ${sitemapCountSr(p)}` },
         'ok-undeclared': {
           summary: (p) =>
-            `Ispravan sitemap postoji na podrazumevanoj adresi (${num(p, 'urls')} adresa), ali ga robots.txt ne pominje.`,
+            `Ispravan sitemap postoji na podrazumevanoj adresi, ali ga robots.txt ne pominje. ${sitemapCountSr(p)}`,
           action: 'Dodajte red „Sitemap: <adresa>” u robots.txt da bi ga svi crawleri našli.',
         },
         none: {
@@ -781,6 +823,14 @@ export const sr: TranslationOf<typeof en> = {
         },
         'not-measured': {
           summary: 'robots.txt nije mogao da se pročita, pa sitemap-ovi nisu pronađeni.',
+        },
+        'no-page': {
+          summary:
+            'Sajt nije bio dostupan, pa sitemap nije mogao da se proveri. Pogledajte „Sajt odgovara”.',
+        },
+        refused: {
+          summary: (p) =>
+            `Sitemap je odbio Site Doctor (${str(p, 'files')}). Zaštita od botova ili firewall možda drugačije tretiraju pretraživače, pa ovo nije ocena.`,
         },
       },
     },

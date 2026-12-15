@@ -1,11 +1,12 @@
 import type { ScanContext } from '../../engine/context.js';
 import { followRedirects, headerValues } from '../../net/redirects.js';
+import type { DocumentFact } from './document.js';
 import type { ObservationError } from '../../net/observed.js';
 import type { HttpResponse } from '../../net/types.js';
 import type { PageDocument } from '../../parsers/html.js';
 import { parseRobots, type RobotsTxt } from '../../parsers/robots.js';
 import { isTargetFailure } from './failures.js';
-import { contentType } from './page.js';
+import { contentType, isBotChallenge } from './page.js';
 
 /**
  * How crawlers must treat robots.txt depends on how fetching it went (RFC 9309 section 2.3.1):
@@ -49,6 +50,48 @@ export function getRobotsTxt(ctx: ScanContext, origin: string): Promise<RobotsFa
       looksLikeHtml: type === 'text/html' || /^\s*<(!doctype|html)/i.test(text),
     };
   });
+}
+
+/** Statuses a site, firewall or bot-protection service uses to turn a client away. */
+const REFUSAL_STATUSES = new Set([401, 403, 418, 429]);
+
+/** A response that turned Site Doctor away rather than describing the resource. */
+export function isRefusal(response: HttpResponse): boolean {
+  return REFUSAL_STATUSES.has(response.status) || isBotChallenge(response);
+}
+
+/** The start page was refused or met with a bot challenge, so other refusals may be about us. */
+export function pageRefused(page: DocumentFact): boolean {
+  return (
+    !page.ok &&
+    (page.reason === 'bot-challenge' ||
+      (page.reason === 'error-status' && page.response !== undefined && isRefusal(page.response)))
+  );
+}
+
+/**
+ * Whether robots.txt, as Site Doctor received it, says anything about what crawlers see.
+ *
+ * - `site-unreachable`: the start page and robots.txt both failed at the network level
+ *   (DNS, refused connection, TLS error). http.reachability reports that once; robots
+ *   checks must not repeat it as "robots.txt unreachable, so crawling is blocked".
+ * - `refused`: the start page was refused or answered with a bot challenge, and robots.txt
+ *   did not come back either. That describes how the site treats Site Doctor, not what
+ *   crawlers are told, so no crawler verdict can be drawn from it.
+ */
+export type RobotsReliability = 'usable' | 'site-unreachable' | 'refused';
+
+export function robotsReliability(page: DocumentFact, robots: RobotsFact): RobotsReliability {
+  if (
+    page.chain.outcome === 'error' &&
+    robots.state === 'unreachable' &&
+    robots.error !== undefined
+  )
+    return 'site-unreachable';
+  if (!pageRefused(page)) return 'usable';
+  if (robots.state === 'unavailable' && REFUSAL_STATUSES.has(robots.status)) return 'refused';
+  if (robots.state === 'unreachable' && robots.status !== null) return 'refused';
+  return 'usable';
 }
 
 export interface IndexingDirectives {

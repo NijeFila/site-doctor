@@ -2,7 +2,13 @@ import { defineCheck, outcome, type CheckOutcome } from '../../engine/check.js';
 import type { ScanContext } from '../../engine/context.js';
 import { evaluateRobots, namesAgent } from '../../parsers/robots.js';
 import { getMainDocument } from '../shared/document.js';
-import { getRobotsTxt, indexingDirectives, type RobotsFact } from '../shared/robots.js';
+import {
+  getRobotsTxt,
+  indexingDirectives,
+  robotsReliability,
+  type RobotsFact,
+  type RobotsReliability,
+} from '../shared/robots.js';
 import {
   crawlersFor,
   CRAWLER_REGISTRY_VERSION,
@@ -58,6 +64,7 @@ interface Evaluation {
   accesses: Access[];
   url: string;
   robots: RobotsFact;
+  reliability: RobotsReliability;
 }
 
 async function evaluate(ctx: ScanContext, purpose: CrawlerPurpose): Promise<Evaluation> {
@@ -65,16 +72,29 @@ async function evaluate(ctx: ScanContext, purpose: CrawlerPurpose): Promise<Eval
   const url = page.chain.hops.at(-1)?.url ?? ctx.target.url.toString();
   const parsed = new URL(url);
   const robots = await getRobotsTxt(ctx, parsed.origin);
+  const reliability = robotsReliability(page, robots);
   const path = `${parsed.pathname}${parsed.search}`;
   const accesses = crawlersFor(purpose).map((crawler): Access => {
-    const decision = robotsDecision(robots, crawler, path);
+    const decision =
+      reliability === 'usable'
+        ? robotsDecision(robots, crawler, path)
+        : { allowed: null, rule: '' };
     const noindex =
       crawler.honorsIndexingDirectives && page.ok
         ? indexingDirectives(page.doc, page.response, crawler.token.toLowerCase()).noindex
         : null;
     return { crawler, ...decision, noindex };
   });
-  return { accesses, url, robots };
+  return { accesses, url, robots, reliability };
+}
+
+/** The outcome when robots.txt says nothing about crawlers, or null when it can be judged. */
+function unjudged(evaluation: Evaluation): CheckOutcome | null {
+  if (evaluation.reliability === 'site-unreachable')
+    return outcome.other('no-page', 'not_applicable');
+  if (evaluation.accesses.some((a) => a.allowed === null))
+    return outcome.other('not-measured', 'unavailable', common(evaluation));
+  return null;
 }
 
 function table(evaluation: Evaluation) {
@@ -114,8 +134,8 @@ export const searchEngines = defineCheck({
   profiles: ['site'],
   async run(ctx) {
     const evaluation = await evaluate(ctx, 'search');
-    if (evaluation.accesses.some((a) => a.allowed === null))
-      return outcome.other('not-measured', 'unavailable', common(evaluation));
+    const skip = unjudged(evaluation);
+    if (skip !== null) return skip;
     const blocked = evaluation.accesses.filter((a) => a.allowed === false);
     const major = blocked.filter(
       (a) => a.crawler.token === 'Googlebot' || a.crawler.token === 'bingbot',
@@ -134,8 +154,8 @@ export const aiSearch = defineCheck({
   profiles: ['site'],
   async run(ctx) {
     const evaluation = await evaluate(ctx, 'ai-search');
-    if (evaluation.accesses.some((a) => a.allowed === null))
-      return outcome.other('not-measured', 'unavailable', common(evaluation));
+    const skip = unjudged(evaluation);
+    if (skip !== null) return skip;
     const blocked = evaluation.accesses.filter((a) => a.allowed === false);
     const params = {
       url: evaluation.url,
@@ -157,8 +177,8 @@ export const aiTraining = defineCheck({
     const evaluation = await evaluate(ctx, 'ai-training');
     const controls = await evaluate(ctx, 'training-control');
     const merged = { ...evaluation, accesses: [...evaluation.accesses, ...controls.accesses] };
-    if (merged.accesses.some((a) => a.allowed === null))
-      return outcome.other('not-measured', 'unavailable', common(merged));
+    const skip = unjudged(merged);
+    if (skip !== null) return skip;
     const blocked = merged.accesses.filter((a) => a.allowed === false);
     const allowed = merged.accesses.filter((a) => a.allowed === true);
     const params = { blocked: names(blocked), allowed: names(allowed) };
@@ -175,8 +195,8 @@ export const userFetchers = defineCheck({
   profiles: ['site'],
   async run(ctx) {
     const evaluation = await evaluate(ctx, 'user-fetch');
-    if (evaluation.accesses.some((a) => a.allowed === null))
-      return outcome.other('not-measured', 'unavailable', common(evaluation));
+    const skip = unjudged(evaluation);
+    if (skip !== null) return skip;
     const blocked = evaluation.accesses.filter((a) => a.allowed === false);
     const ignoring = evaluation.accesses.filter((a) => a.crawler.robots === 'may-ignore');
     const params = { blocked: names(blocked), mayIgnore: names(ignoring) };

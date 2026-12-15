@@ -14,6 +14,14 @@ const NOT_MEASURED_EN = {
 const NOT_MEASURED_SR = {
   summary: 'robots.txt nije mogao da se pročita na našoj strani, pa pristup nije procenjen.',
 };
+const NO_SITE_EN = {
+  summary:
+    'The website could not be reached, so robots.txt could not be read either. See “Website responds”.',
+};
+const NO_SITE_SR = {
+  summary:
+    'Sajt nije bio dostupan, pa ni robots.txt nije mogao da se pročita. Pogledajte „Sajt odgovara”.',
+};
 
 export const en = {
   checks: {
@@ -36,6 +44,7 @@ export const en = {
           action: 'If the block is not deliberate, remove the rule.',
         },
         'not-measured': NOT_MEASURED_EN,
+        'no-page': NO_SITE_EN,
       },
     },
     'crawlers.ai-search': {
@@ -53,6 +62,7 @@ export const en = {
             'If you want to appear in those services, allow these crawlers. If the block is deliberate, nothing needs to change.',
         },
         'not-measured': NOT_MEASURED_EN,
+        'no-page': NO_SITE_EN,
       },
     },
     'crawlers.ai-training': {
@@ -75,6 +85,7 @@ export const en = {
             `robots.txt blocks ${str(p, 'blocked')} and allows ${str(p, 'allowed')}. Whether to allow them is your choice.`,
         },
         'not-measured': NOT_MEASURED_EN,
+        'no-page': NO_SITE_EN,
       },
     },
     'crawlers.user-fetchers': {
@@ -90,6 +101,7 @@ export const en = {
             `robots.txt blocks ${str(p, 'blocked')}.${str(p, 'mayIgnore') ? ` Their operators state that ${str(p, 'mayIgnore')} may not follow robots.txt for user requests, so the block may not be honored.` : ''}`,
         },
         'not-measured': NOT_MEASURED_EN,
+        'no-page': NO_SITE_EN,
       },
     },
     'crawlers.page-text': {
@@ -154,6 +166,7 @@ export const sr: TranslationOf<typeof en> = {
           action: 'Ako blokada nije namerna, uklonite pravilo.',
         },
         'not-measured': NOT_MEASURED_SR,
+        'no-page': NO_SITE_SR,
       },
     },
     'crawlers.ai-search': {
@@ -171,6 +184,7 @@ export const sr: TranslationOf<typeof en> = {
             'Ako želite da se pojavljujete u tim servisima, dozvolite ove crawlere. Ako je blokada namerna, ništa ne treba menjati.',
         },
         'not-measured': NOT_MEASURED_SR,
+        'no-page': NO_SITE_SR,
       },
     },
     'crawlers.ai-training': {
@@ -193,6 +207,7 @@ export const sr: TranslationOf<typeof en> = {
             `robots.txt blokira ${str(p, 'blocked')}, a dozvoljava ${str(p, 'allowed')}. Da li ćete ih dozvoliti je vaš izbor.`,
         },
         'not-measured': NOT_MEASURED_SR,
+        'no-page': NO_SITE_SR,
       },
     },
     'crawlers.user-fetchers': {
@@ -208,6 +223,7 @@ export const sr: TranslationOf<typeof en> = {
             `robots.txt blokira ${str(p, 'blocked')}.${str(p, 'mayIgnore') ? ` Operateri navode da ${str(p, 'mayIgnore')} možda ne poštuju robots.txt za zahteve korisnika, pa blokada možda neće važiti.` : ''}`,
         },
         'not-measured': NOT_MEASURED_SR,
+        'no-page': NO_SITE_SR,
       },
     },
     'crawlers.page-text': {

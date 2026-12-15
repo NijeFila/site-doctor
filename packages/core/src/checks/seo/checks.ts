@@ -5,7 +5,7 @@ import { registrableDomain } from '../../net/target.js';
 import { linksWithRel, metaContent, metaProperty, type PageDocument } from '../../parsers/html.js';
 import { evaluateRobots } from '../../parsers/robots.js';
 import { getDocument, getMainDocument, type DocumentFact } from '../shared/document.js';
-import { getRobotsTxt, indexingDirectives } from '../shared/robots.js';
+import { getRobotsTxt, indexingDirectives, robotsReliability } from '../shared/robots.js';
 import { getSitemaps } from './sitemaps.js';
 
 const HTML_SOURCE = [{ kind: 'html', detail: 'server-rendered HTML, no JavaScript executed' }];
@@ -407,6 +407,9 @@ export const robotsTxt = defineCheck({
     const origin = new URL(page.chain.hops.at(-1)?.url ?? ctx.target.url.toString()).origin;
     const fact = await getRobotsTxt(ctx, origin);
     const params = { url: fact.url };
+    const reliability = robotsReliability(page, fact);
+    if (reliability === 'site-unreachable') return outcome.other('no-page', 'not_applicable');
+    if (reliability === 'refused') return outcome.other('refused', 'inconclusive', { params });
     if (fact.state === 'unknown') return outcome.other('not-measured', 'unavailable', { params });
     if (fact.state === 'unreachable')
       return outcome.fail('server-error', 'high', {
@@ -450,6 +453,8 @@ export const sitemap = defineCheck({
     const params = {
       files: result.files.map((f) => f.url),
       urls: result.urlCount,
+      read: result.files.length,
+      unread: result.unread,
       declared: result.declared,
       problems: result.problems,
       samples: result.sampleProblems.map((s) => s.url),
@@ -481,6 +486,8 @@ export const sitemap = defineCheck({
       sources: [{ kind: 'http', detail: 'sitemap files and a small sample of listed URLs' }],
     };
 
+    if (result.state === 'no-page') return outcome.other('no-page', 'not_applicable');
+    if (result.state === 'refused') return outcome.other('refused', 'inconclusive', extra);
     if (result.state === 'unknown') return outcome.other('not-measured', 'unavailable', extra);
     if (result.state === 'none') return outcome.warn('none', 'low', extra);
     if (result.state === 'unreadable') return outcome.fail('unreadable', 'medium', extra);

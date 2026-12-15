@@ -2,6 +2,7 @@ import { gzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { crawlersModule } from '../../src/checks/crawlers/index.js';
 import { seoModule } from '../../src/checks/seo/index.js';
+import type { NetErrorCode } from '../../src/net/types.js';
 import type { FakeHttp, FakeSite } from '../helpers/fake-net.js';
 import { runModule } from '../helpers/run.js';
 
@@ -25,7 +26,7 @@ const goodHead =
   '<meta property="og:title" content="Example"><meta property="og:description" content="d"><meta property="og:image" content="https://example.com/i.png"><meta property="og:url" content="https://example.com/">' +
   '<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization"},{"@type":"WebSite"}]}</script>';
 
-function site(overrides: Record<string, FakeHttp | 'connect_refused'> = {}): FakeSite {
+function site(overrides: Record<string, FakeHttp | NetErrorCode> = {}): FakeSite {
   return {
     http: {
       'https://example.com/': page(goodHead),
@@ -264,5 +265,133 @@ describe('crawler access', () => {
   it('never sends a crawler user agent', async () => {
     const run = await runModule(crawlersModule, 'example.com', site());
     expect(run.report.environment.userAgent).toBe('SiteDoctor-Test');
+  });
+});
+
+describe('a site that does not answer', () => {
+  const broken = site({
+    'https://example.com/': 'tls_error',
+    'https://example.com/robots.txt': 'tls_error',
+    'https://example.com/sitemap.xml': 'tls_error',
+  });
+
+  it('leaves robots.txt, sitemap and crawler verdicts to http.reachability', async () => {
+    const run = await runModule([seoModule, crawlersModule], 'example.com', broken);
+    for (const id of [
+      'seo.robots-txt',
+      'seo.sitemap',
+      'crawlers.search-engines',
+      'crawlers.ai-search',
+      'crawlers.ai-training',
+      'crawlers.user-fetchers',
+    ]) {
+      expect(run.result(id), id).toMatchObject({ status: 'not_applicable', outcome: 'no-page' });
+    }
+  });
+
+  it('still reports a robots.txt outage when the start page works', async () => {
+    const run = await seo(site({ 'https://example.com/robots.txt': 'connect_timeout' }));
+    expect(run.result('seo.robots-txt')).toMatchObject({
+      status: 'fail',
+      outcome: 'server-error',
+    });
+  });
+});
+
+describe('a site that turns Site Doctor away', () => {
+  const challenge: FakeHttp = {
+    status: 403,
+    headers: { ...html, 'cf-mitigated': 'challenge' },
+    body: '<html><body>Just a moment...</body></html>',
+  };
+  const refused = site({
+    'https://example.com/': challenge,
+    'https://example.com/robots.txt': { status: 418, body: 'no' },
+    'https://example.com/sitemap.xml': challenge,
+  });
+
+  it('draws no crawler verdict from a refused robots.txt', async () => {
+    const run = await runModule([seoModule, crawlersModule], 'example.com', refused);
+    expect(run.result('seo.robots-txt')).toMatchObject({
+      status: 'inconclusive',
+      outcome: 'refused',
+    });
+    expect(run.result('seo.sitemap')).toMatchObject({
+      status: 'inconclusive',
+      outcome: 'refused',
+    });
+    expect(run.result('crawlers.search-engines').status).toBe('unavailable');
+    expect(run.result('crawlers.ai-search').status).toBe('unavailable');
+  });
+
+  it('does not count refused sitemap samples as problems when the start page is refused too', async () => {
+    const run = await seo(
+      site({
+        'https://example.com/': { status: 403, headers: html, body: 'Forbidden' },
+        'https://example.com/sitemap.xml': {
+          status: 200,
+          headers: { 'content-type': 'application/xml' },
+          body: '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://example.com/a</loc></url></urlset>',
+        },
+        'https://example.com/a': { status: 403, headers: html, body: 'Forbidden' },
+      }),
+    );
+    expect(run.result('seo.sitemap')).toMatchObject({ status: 'pass', outcome: 'ok' });
+  });
+});
+
+describe('sitemap edge cases', () => {
+  const xml = { 'content-type': 'application/xml' };
+  const ns = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
+
+  it('treats an HTML page at the guessed /sitemap.xml as no sitemap', async () => {
+    const run = await seo(
+      site({
+        'https://example.com/robots.txt': { status: 404 },
+        'https://example.com/sitemap.xml': page('<title>Not found</title>'),
+      }),
+    );
+    expect(run.result('seo.sitemap')).toMatchObject({ status: 'warn', outcome: 'none' });
+  });
+
+  it('does not call an index empty because one listed file is empty', async () => {
+    const run = await seo(
+      site({
+        'https://example.com/sitemap.xml': {
+          status: 200,
+          headers: xml,
+          body: `<sitemapindex ${ns}><sitemap><loc>https://example.com/news.xml</loc></sitemap><sitemap><loc>https://example.com/pages.xml</loc></sitemap><sitemap><loc>https://example.com/more.xml</loc></sitemap></sitemapindex>`,
+        },
+        'https://example.com/news.xml': {
+          status: 200,
+          headers: xml,
+          body: `<urlset ${ns}></urlset>`,
+        },
+        'https://example.com/pages.xml': {
+          status: 200,
+          headers: xml,
+          body: `<sitemapindex ${ns}><sitemap><loc>https://example.com/deep.xml</loc></sitemap></sitemapindex>`,
+        },
+      }),
+    );
+    const result = run.result('seo.sitemap');
+    expect(result).toMatchObject({ status: 'pass', outcome: 'ok' });
+    expect(result.params).toMatchObject({ urls: 0, read: 3, unread: 2 });
+    expect(result.summary).toContain('2 more were not opened');
+    expect(result.summary).not.toContain('sampled');
+  });
+
+  it('samples only URLs on the same site', async () => {
+    const run = await seo(
+      site({
+        'https://example.com/sitemap.xml': {
+          status: 200,
+          headers: xml,
+          body: `<urlset ${ns}><url><loc>https://victim.example.org/heavy</loc></url><url><loc>https://example.com/</loc></url></urlset>`,
+        },
+      }),
+    );
+    expect(run.net.calls).not.toContain('GET https://victim.example.org/heavy');
+    expect(run.result('seo.sitemap').params.problems).toContain('cross-host');
   });
 });
