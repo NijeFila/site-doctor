@@ -1,7 +1,7 @@
 import { defineCheck, outcome, type EvidenceInput } from '../../engine/check.js';
 import { headerValue, headerValues } from '../../net/redirects.js';
 import { toObservationError } from '../../net/observed.js';
-import type { CruxRecord, PageSpeedSummary } from '../../net/types.js';
+import type { CruxRecord, HttpResponse, PageSpeedSummary } from '../../net/types.js';
 import { errorEvidence } from '../shared/failures.js';
 import { getMainPage, isHtml } from '../shared/page.js';
 
@@ -123,6 +123,20 @@ function cacheDirectives(value: string): Map<string, string> {
   );
 }
 
+/**
+ * Cookies that CDNs and load balancers add at the edge, after their cache: Cloudflare bot
+ * management and load balancing, AWS load balancers, Akamai and Imperva bot protection.
+ * They are not stored with the cached page, so they do not leak between visitors.
+ */
+const EDGE_COOKIE =
+  /^(__cf_bm|_cfuvid|cf_clearance|__cflb|AWSALB\w*|AWSELB\w*|ak_bmsc|bm_sv|bm_sz|bm_mi|_abck|visid_incap_\w+|incap_ses_\w+|nlbi_\w+)$/;
+
+function originCookies(response: HttpResponse): string[] {
+  return headerValues(response, 'set-cookie')
+    .map((header) => header.split('=')[0]?.trim() ?? '')
+    .filter((name) => name !== '' && !EDGE_COOKIE.test(name));
+}
+
 export const caching = defineCheck({
   id: 'performance.caching',
   category: 'performance',
@@ -148,7 +162,7 @@ export const caching = defineCheck({
     );
     const sharedCacheable =
       !directives.has('private') && !directives.has('no-store') && sharedTtl > 0;
-    const setsCookies = headerValues(final, 'set-cookie').length > 0;
+    const setsCookies = originCookies(final).length > 0;
     const params = { cacheControl, sharedCacheable, setsCookies };
     const extra = {
       params,

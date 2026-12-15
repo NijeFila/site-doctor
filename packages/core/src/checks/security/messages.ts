@@ -1,4 +1,12 @@
-import { num, str, type MessageBundle, type TranslationOf } from '../../i18n/catalog.js';
+import {
+  num,
+  pluralEn,
+  pluralSr,
+  str,
+  type MessageBundle,
+  type TranslationOf,
+} from '../../i18n/catalog.js';
+import type { MessageParams } from '../../report/types.js';
 
 const PASSIVE_EN =
   'Read from the headers and HTML of the start page only. Nothing is tested by attacking the site.';
@@ -8,6 +16,25 @@ const NO_PAGE_EN = { summary: 'The page could not be loaded, so its headers were
 const NO_PAGE_SR = {
   summary: 'Stranica nije mogla da se učita, pa njena zaglavlja nisu pregledana.',
 };
+
+/** max-age in the largest whole unit. Reports saved before `seconds` existed only have days. */
+function hstsSeconds(p: MessageParams): number {
+  return p.seconds === undefined ? num(p, 'days') * 86400 : num(p, 'seconds');
+}
+
+function hstsDurationEn(p: MessageParams): string {
+  const seconds = hstsSeconds(p);
+  if (seconds >= 86400) return pluralEn(Math.floor(seconds / 86400), 'day', 'days');
+  if (seconds >= 3600) return pluralEn(Math.floor(seconds / 3600), 'hour', 'hours');
+  return pluralEn(seconds, 'second', 'seconds');
+}
+
+function hstsDurationSr(p: MessageParams): string {
+  const seconds = hstsSeconds(p);
+  if (seconds >= 86400) return pluralSr(Math.floor(seconds / 86400), 'dan', 'dana', 'dana');
+  if (seconds >= 3600) return pluralSr(Math.floor(seconds / 3600), 'sat', 'sata', 'sati');
+  return pluralSr(seconds, 'sekundu', 'sekunde', 'sekundi');
+}
 
 export const en = {
   checks: {
@@ -36,7 +63,7 @@ export const en = {
         },
         short: {
           summary: (p) =>
-            `HSTS is set for only ${num(p, 'days')} days, so the protection lapses quickly between visits.`,
+            `HSTS is set for only ${hstsDurationEn(p)}, so the protection lapses quickly between visits.`,
           action: 'Raise max-age to at least 180 days; one year is common.',
         },
         'not-https': {
@@ -272,7 +299,7 @@ export const sr: TranslationOf<typeof en> = {
         },
         short: {
           summary: (p) =>
-            `HSTS je podešen na samo ${num(p, 'days')} dana, pa zaštita brzo prestaje između poseta.`,
+            `HSTS je podešen na samo ${hstsDurationSr(p)}, pa zaštita brzo prestaje između poseta.`,
           action: 'Povećajte max-age na najmanje 180 dana; uobičajena je jedna godina.',
         },
         'not-https': {

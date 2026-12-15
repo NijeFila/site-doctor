@@ -146,6 +146,98 @@ describe('security headers', () => {
   });
 });
 
+describe('security header edge cases', () => {
+  it('ignores frame-ancestors in a meta policy, which browsers do not apply', async () => {
+    const run = await runModule(
+      securityModule,
+      'example.com',
+      withPage(
+        {},
+        `<html><head><meta http-equiv="Content-Security-Policy" content="frame-ancestors 'none'"></head><body>x</body></html>`,
+      ),
+    );
+    expect(run.result('security.framing')).toMatchObject({ status: 'warn', outcome: 'missing' });
+  });
+
+  it('reads several comma-separated policies in one header', async () => {
+    const run = await runModule(
+      securityModule,
+      'example.com',
+      withPage({
+        'content-security-policy': "default-src 'self', frame-ancestors 'self'",
+      }),
+    );
+    expect(run.result('security.csp').outcome).toBe('ok');
+    expect(run.result('security.framing').outcome).toBe('frame-ancestors');
+  });
+
+  it('resolves a relative <base href> before judging mixed content', async () => {
+    const run = await runModule(
+      securityModule,
+      'example.com',
+      withPage(
+        {},
+        '<html><head><base href="/static/"></head><body><script src="app.js"></script><script src="http://cdn.example.com/lib.js"></script></body></html>',
+      ),
+    );
+    expect(run.result('security.mixed-content')).toMatchObject({
+      outcome: 'active',
+      params: { active: ['http://cdn.example.com/lib.js'] },
+    });
+    const insecure = await runModule(
+      securityModule,
+      'example.com',
+      withPage(
+        {},
+        '<html><head><base href="http://cdn.example.com/"></head><body><script src="app.js"></script></body></html>',
+      ),
+    );
+    expect(insecure.result('security.mixed-content').outcome).toBe('active');
+  });
+
+  it('does not judge cookies set on an error or bot-protection page', async () => {
+    const run = await runModule(securityModule, 'example.com', {
+      http: {
+        'https://example.com/': {
+          status: 403,
+          headers: [
+            ['content-type', 'text/html'],
+            ['set-cookie', 'geo=rs; Path=/'],
+          ],
+          body: 'Forbidden',
+        },
+      },
+    });
+    expect(run.result('security.cookies')).toMatchObject({
+      status: 'not_applicable',
+      outcome: 'no-page',
+    });
+  });
+
+  it('names each insecure cookie once', async () => {
+    const run = await runModule(
+      securityModule,
+      'example.com',
+      withPage([
+        ['set-cookie', 'pref=a; Path=/'],
+        ['set-cookie', 'pref=b; Path=/shop'],
+      ]),
+    );
+    expect(run.result('security.cookies').params.insecure).toEqual(['pref']);
+  });
+
+  it('states a short HSTS lifetime in hours when it is under a day', async () => {
+    const run = await runModule(
+      securityModule,
+      'example.com',
+      withPage({ 'strict-transport-security': 'max-age=3600' }),
+    );
+    const result = run.result('security.hsts');
+    expect(result).toMatchObject({ status: 'warn', outcome: 'short' });
+    expect(result.summary).toContain('only 1 hour,');
+  });
+});
+
 describe('performance', () => {
   it('rates time to first byte and reports compression', async () => {
     const fast = await runModule(
@@ -181,6 +273,19 @@ describe('performance', () => {
       status: 'warn',
       outcome: 'cookie-cached',
     });
+  });
+
+  it('ignores cookies that CDNs add after their cache', async () => {
+    const run = await runModule(
+      performanceModule,
+      'example.com',
+      withPage([
+        ['cache-control', 'public, max-age=600'],
+        ['set-cookie', '__cf_bm=x; Secure; HttpOnly'],
+        ['set-cookie', 'AWSALBCORS=y; Secure'],
+      ]),
+    );
+    expect(run.result('performance.caching')).toMatchObject({ status: 'pass', outcome: 'policy' });
   });
 
   it('reports lab and field data only when configured, and separately', async () => {

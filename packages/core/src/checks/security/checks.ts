@@ -4,7 +4,7 @@ import { headerValue, headerValues } from '../../net/redirects.js';
 import type { HttpResponse } from '../../net/types.js';
 import type { PageDocument } from '../../parsers/html.js';
 import { getMainDocument } from '../shared/document.js';
-import { getMainPage } from '../shared/page.js';
+import { getMainPage, isBotChallenge } from '../shared/page.js';
 
 /**
  * Passive reading of response headers and HTML. Nothing here sends anything but the GET
@@ -60,6 +60,7 @@ export const hsts = defineCheck({
     if (maxAge === undefined) return outcome.warn('invalid', 'low', extra);
     const seconds = Number(maxAge);
     const params = {
+      seconds,
       days: Math.floor(seconds / 86400),
       includeSubDomains: /includesubdomains/i.test(value),
       preload: /\bpreload\b/i.test(value),
@@ -87,11 +88,20 @@ export function parseCsp(policy: string): Directives {
   return directives;
 }
 
-function cspPolicies(final: FinalResponse): string[] {
+/**
+ * Policies in force: each header, split where one header carries several comma-separated
+ * policies, plus <meta http-equiv> policies unless `headersOnly`. Browsers ignore
+ * frame-ancestors, sandbox and reporting in a meta policy, so framing reads headers only.
+ */
+function cspPolicies(final: FinalResponse, headersOnly = false): string[] {
+  const fromHeaders = headerValues(final.response, 'content-security-policy')
+    .flatMap((value) => value.split(','))
+    .filter((policy) => policy.trim() !== '');
+  if (headersOnly) return fromHeaders;
   const fromMeta = (final.doc?.metas ?? [])
     .filter((m) => m.httpEquiv === 'content-security-policy')
     .map((m) => m.content);
-  return [...headerValues(final.response, 'content-security-policy'), ...fromMeta];
+  return [...fromHeaders, ...fromMeta];
 }
 
 export const csp = defineCheck({
@@ -144,7 +154,7 @@ export const framing = defineCheck({
     const final = await finalResponse(ctx);
     if (isOutcome(final)) return final;
     const xfo = headerValue(final.response, 'x-frame-options')?.trim().toUpperCase();
-    const ancestors = cspPolicies(final)
+    const ancestors = cspPolicies(final, true)
       .map(parseCsp)
       .find((d) => d.has('frame-ancestors'))
       ?.get('frame-ancestors');
@@ -276,8 +286,12 @@ export const cookies = defineCheck({
   profiles: ['site'],
   async run(ctx) {
     const chain = await getMainPage(ctx);
-    if (chain.hops.length === 0) return outcome.other('no-page', 'not_applicable');
-    const https = (chain.hops.at(-1)?.url ?? '').startsWith('https:');
+    const last = chain.hops.at(-1);
+    // Like the header checks: an error or bot-protection page describes the gatekeeper,
+    // not the cookies the site sets for its visitors.
+    if (last === undefined || last.status >= 400 || isBotChallenge(last))
+      return outcome.other('no-page', 'not_applicable');
+    const https = last.url.startsWith('https:');
     const found = chain.hops.flatMap((hop) =>
       headerValues(hop, 'set-cookie').map((header) => inspectCookie(header, https)),
     );
@@ -289,8 +303,9 @@ export const cookies = defineCheck({
       same_site: c.sameSite || '—',
       problems: c.problems.join(', '),
     }));
-    const withProblem = (p: string) =>
-      found.filter((c) => c.problems.includes(p)).map((c) => c.name);
+    const withProblem = (p: string) => [
+      ...new Set(found.filter((c) => c.problems.includes(p)).map((c) => c.name)),
+    ];
     const rejected = [
       ...withProblem('samesite-none-without-secure'),
       ...withProblem('secure-prefix'),
@@ -330,7 +345,12 @@ export const mixedContent = defineCheck({
     if (!fact.ok) return outcome.other('no-page', 'not_applicable');
     const pageUrl = fact.response.url;
     if (!pageUrl.startsWith('https:')) return outcome.other('not-https', 'not_applicable');
-    const base = fact.doc.baseHref ?? pageUrl;
+    let base = pageUrl;
+    try {
+      if (fact.doc.baseHref !== null) base = new URL(fact.doc.baseHref, pageUrl).toString();
+    } catch {
+      // An unusable <base href> is ignored by browsers too.
+    }
     const insecure = (href: string) => {
       try {
         return new URL(href, base).protocol === 'http:';
