@@ -240,6 +240,10 @@ describe('scan API', () => {
 describe('configuration', () => {
   it('refuses weak tokens and inconsistent settings', () => {
     expect(() => loadConfig({ SITE_DOCTOR_ADMIN_TOKEN: 'short' })).toThrow(ConfigError);
+    // A Bearer token is one word; a token with a space in it could never be sent.
+    expect(() =>
+      loadConfig({ SITE_DOCTOR_ADMIN_TOKEN: 'correct horse battery staple and more words' }),
+    ).toThrow(ConfigError);
     expect(() => loadConfig({ SITE_DOCTOR_SCAN_ACCESS: 'token' })).toThrow(ConfigError);
     expect(() => loadConfig({ SITE_DOCTOR_MONITORING: 'true' })).toThrow(ConfigError);
     expect(loadConfig({}).monitoring.enabled).toBe(false);

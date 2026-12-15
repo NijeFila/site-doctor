@@ -96,6 +96,13 @@ export function loadConfig(env: Env = process.env): ServerConfig {
       `SITE_DOCTOR_ADMIN_TOKEN must be at least ${MIN_ADMIN_TOKEN_LENGTH} characters (try: openssl rand -hex 32)`,
     );
   }
+  // It is sent as "Authorization: Bearer <token>", which carries a single word of visible
+  // characters; any other token would be refused on every request.
+  if (adminToken !== null && !/^[\x21-\x7e]+$/.test(adminToken)) {
+    throw new ConfigError(
+      'SITE_DOCTOR_ADMIN_TOKEN must not contain spaces or other invisible characters (try: openssl rand -hex 32)',
+    );
+  }
   const scanAccess = env.SITE_DOCTOR_SCAN_ACCESS ?? 'public';
   if (scanAccess !== 'public' && scanAccess !== 'token')
     throw new ConfigError('SITE_DOCTOR_SCAN_ACCESS must be public or token');
