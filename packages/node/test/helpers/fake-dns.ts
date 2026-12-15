@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import dgram from 'node:dgram';
 import net, { isIP } from 'node:net';
 import dnsPacket, { type Answer, type DecodedPacket, type RecordType } from 'dns-packet';
@@ -152,12 +153,26 @@ export async function startFakeDns(): Promise<FakeDns> {
 
   // UDP first, then TCP on the same port: Windows reserves UDP ranges (Hyper-V, Docker) that
   // an ephemeral TCP port can fall into, so pairing them the other way round can fail.
+  // Ports are picked at random below both Windows' and Linux's ephemeral ranges: Windows hands
+  // out ephemeral ports in sequence, and once that sequence enters a block reserved for TCP,
+  // every port it offers fails for hundreds of attempts in a row.
   let udp: dgram.Socket | undefined;
   let port = 0;
-  for (let attempt = 0; attempt < 20 && udp === undefined; attempt += 1) {
+  for (let attempt = 0; attempt < 50 && udp === undefined; attempt += 1) {
     const candidate = dgram.createSocket('udp4');
-    await new Promise<void>((resolve) => candidate.bind(0, '127.0.0.1', resolve));
-    port = candidate.address().port;
+    port = 20_000 + randomInt(12_768);
+    const bound = await new Promise<boolean>((resolve) => {
+      candidate.once('error', () => resolve(false));
+      candidate.bind(port, '127.0.0.1', () => resolve(true));
+    });
+    if (!bound) {
+      try {
+        candidate.close();
+      } catch {
+        // A socket that never bound may refuse to close; there is nothing to release.
+      }
+      continue;
+    }
     const listening = await new Promise<boolean>((resolve) => {
       tcp.once('error', () => resolve(false));
       tcp.listen(port, '127.0.0.1', () => resolve(true));
