@@ -68,8 +68,10 @@ discarded.
 
 Disabling a monitor also resolves its open incident and resets its state, because nobody is
 watching the site any more; when it is enabled again, its first outage opens a new incident.
-Deleting a monitor resolves the open incident first and gives the monitor's queued webhooks
-one immediate attempt, so a receiver is not left with an incident that never ends.
+Deleting a monitor resolves the open incident first and sends the monitor's queued webhooks
+right away, in order, so a receiver is not left with an incident that never ends. Sending
+stops at the first webhook that fails, because nothing can retry it once the monitor is gone.
+A probe that was running when a monitor was disabled or deleted is discarded.
 
 ## Maintenance windows
 

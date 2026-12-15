@@ -1,7 +1,7 @@
 import type { NetworkAdapter } from '@site-doctor/core';
 import { loadConfig, type ServerConfig } from '../src/config.js';
 import { buildApp, type App, type AppDeps } from '../src/app.js';
-import { openDatabase } from '../src/db.js';
+import { openDatabase, type Database } from '../src/db.js';
 import type { WebhookRequest } from '../src/monitoring/webhooks.js';
 import {
   cert,
@@ -38,6 +38,7 @@ export function healthySite(): FakeSite {
 
 export interface TestServer extends App {
   site: FakeSite;
+  db: Database;
   /** The adapter scans use. Monitoring has its own, `monitorNet`. */
   scanNet: FakeNet;
   monitorNet: FakeNet;
@@ -64,9 +65,10 @@ export async function testServer(
   const failWebhooks = { value: false };
   const scanNet = fakeNet(site);
   const monitorNet = fakeNet(site);
+  const db = openDatabase(':memory:');
   const app = await buildApp({
     config,
-    db: openDatabase(':memory:'),
+    db,
     adapter: scanNet,
     monitorAdapter: extra.monitorAdapter?.(monitorNet) ?? monitorNet,
     ...(extra.probeDeadlineMs === undefined ? {} : { probeDeadlineMs: extra.probeDeadlineMs }),
@@ -79,7 +81,7 @@ export async function testServer(
       webhooks.push(request);
     },
   });
-  return { ...app, site, scanNet, monitorNet, clock, webhooks, failWebhooks };
+  return { ...app, site, db, scanNet, monitorNet, clock, webhooks, failWebhooks };
 }
 
 export const auth = { authorization: `Bearer ${TOKEN}` };

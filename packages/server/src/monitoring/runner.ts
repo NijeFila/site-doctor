@@ -69,6 +69,8 @@ export class MonitorRunner {
   private lastPrune = 0;
   /** Rounds in progress; stop() waits for them so the database is not closed under them. */
   private readonly rounds = new Set<Promise<void>>();
+  /** Deliveries being sent, by delivery ID, so no row is ever sent twice at once. */
+  private readonly sending = new Map<string, { monitorId: string; done: Promise<boolean> }>();
   private canaryCache: { at: number; healthy: boolean } | null = null;
 
   constructor(private readonly options: RunnerOptions) {
@@ -140,10 +142,11 @@ export class MonitorRunner {
       signal,
     );
     if (signal.aborted) return;
-    // The monitor may have been edited or deleted while the probe ran (it can take minutes).
-    // A result for an old URL must not land on the new one.
+    // The monitor may have been edited, disabled or deleted while the probe ran (it can take
+    // minutes). A result for an old URL must not land on the new one, and a disabled monitor
+    // must not open an incident nobody will ever close.
     const monitor = this.options.store.get(claimed.id);
-    if (monitor === null || monitor.url !== claimed.url) return;
+    if (monitor === null || !monitor.enabled || monitor.url !== claimed.url) return;
     const at = this.now();
     const maintenance = this.options.store.inMaintenance(monitor.id, at);
     const next = advance(monitor, result.outcome, maintenance, monitor);
@@ -253,6 +256,11 @@ export class MonitorRunner {
   async monitorDeleted(monitor: Monitor): Promise<void> {
     const incident = this.options.store.resolveIncident(monitor.id, this.now());
     if (incident !== null) await this.emit('incident.resolved', monitor, this.now(), { incident });
+    // A delivery already on its way finishes first; the rows are read after it, so it is
+    // neither sent twice nor overtaken.
+    await Promise.allSettled(
+      [...this.sending.values()].filter((s) => s.monitorId === monitor.id).map((s) => s.done),
+    );
     const queued = this.options.store.db
       .prepare(
         'SELECT id, monitor_id, event, payload, attempts FROM deliveries WHERE monitor_id = ? AND delivered_at IS NULL AND next_attempt_at IS NOT NULL ORDER BY created_at, rowid',
@@ -330,7 +338,15 @@ export class MonitorRunner {
   }
 
   /** One attempt at one delivery. Returns whether it was delivered. */
-  private async deliver(row: DeliveryRow): Promise<boolean> {
+  private deliver(row: DeliveryRow): Promise<boolean> {
+    const current = this.sending.get(row.id);
+    if (current !== undefined) return current.done;
+    const done = this.attempt(row).finally(() => this.sending.delete(row.id));
+    this.sending.set(row.id, { monitorId: row.monitor_id, done });
+    return done;
+  }
+
+  private async attempt(row: DeliveryRow): Promise<boolean> {
     const hook = this.options.store.webhook(row.monitor_id);
     const update = this.options.store.db.prepare(
       'UPDATE deliveries SET attempts = ?, next_attempt_at = ?, delivered_at = ?, last_error = ? WHERE id = ?',

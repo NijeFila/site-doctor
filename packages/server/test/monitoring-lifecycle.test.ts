@@ -77,6 +77,46 @@ describe('ending monitoring of a site that is down', () => {
     ]);
   });
 
+  it('drops a probe that was still running when the monitor was disabled', async () => {
+    const clock = { now: Date.parse('2026-12-04T12:00:00Z') };
+    const store = new MonitorStore(openDatabase(':memory:'), () => clock.now);
+    const { monitor } = store.create({
+      name: 'x',
+      url: 'https://example.com/',
+      intervalSeconds: 60,
+      failThreshold: 1,
+      webhookUrl: 'https://hooks.example.net/',
+    });
+    const site = healthySite();
+    site.http!['https://example.com/'] = 'connect_refused';
+    let release = () => {};
+    const retryPause = new Promise<void>((resolve) => (release = resolve));
+    const events: string[] = [];
+    const runner = new MonitorRunner({
+      store,
+      adapter: fakeNet(site),
+      sendWebhook: async (request) => {
+        events.push(request.event);
+      },
+      retryDelayMs: 10_000,
+      canaryResolvers: ['1.1.1.1'],
+      rawRetentionDays: 30,
+      rollupRetentionDays: 400,
+      now: () => clock.now,
+      // The probe waits here between its two attempts, as it does for real.
+      sleep: () => retryPause,
+      jitter: () => 0,
+    });
+    const round = runner.tick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    store.update(monitor.id, { enabled: false });
+    release();
+    await round;
+    expect(events).toEqual([]);
+    expect(store.get(monitor.id)).toMatchObject({ enabled: false, state: 'pending' });
+    expect(store.incidents(monitor.id, 0, clock.now + 1)).toEqual([]);
+  });
+
   it('tells the receiver the incident is over before a monitor is deleted', async () => {
     server = await testServer();
     const monitor = await downMonitor(server);
@@ -87,6 +127,47 @@ describe('ending monitoring of a site that is down', () => {
     });
     expect(deleted.statusCode).toBe(204);
     expect(server.webhooks.map((w) => w.event)).toEqual(['incident.opened', 'incident.resolved']);
+  });
+});
+
+describe('deleting during a delivery', () => {
+  it('waits for a webhook already being sent instead of sending it again', async () => {
+    const clock = { now: Date.parse('2026-12-04T12:00:00Z') };
+    const store = new MonitorStore(openDatabase(':memory:'), () => clock.now);
+    const { monitor } = store.create({
+      name: 'x',
+      url: 'https://example.com/',
+      intervalSeconds: 60,
+      failThreshold: 1,
+      webhookUrl: 'https://hooks.example.net/',
+    });
+    const site = healthySite();
+    site.http!['https://example.com/'] = 'connect_refused';
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const sent: string[] = [];
+    const runner = new MonitorRunner({
+      store,
+      adapter: fakeNet(site),
+      sendWebhook: async (request) => {
+        if (request.event === 'incident.opened') await gate;
+        sent.push(request.event);
+      },
+      retryDelayMs: 0,
+      canaryResolvers: ['1.1.1.1'],
+      rawRetentionDays: 30,
+      rollupRetentionDays: 400,
+      now: () => clock.now,
+      sleep: async () => undefined,
+      jitter: () => 0,
+    });
+    const round = runner.tick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const deleting = runner.monitorDeleted(store.get(monitor.id)!);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    await Promise.all([round, deleting]);
+    expect(sent).toEqual(['incident.opened', 'incident.resolved']);
   });
 });
 
@@ -194,6 +275,11 @@ describe('summary windows', () => {
     const summary = summarize(store.windowRollups(monitor.id, from, to), from, to, 60, base);
     expect(summary.probes).toMatchObject({ up: 2, down: 0 });
     expect(summary.ttfbAvgMs).toBe(100);
+
+    // Once the raw probes of the first hour are pruned, that edge hour is counted whole.
+    store.prune(base + HOUR, 0);
+    const pruned = summarize(store.windowRollups(monitor.id, from, to), from, to, 60, base);
+    expect(pruned.probes).toMatchObject({ up: 2, down: 1 });
   });
 });
 
@@ -249,5 +335,23 @@ describe('probe export', () => {
     });
     expect(full.json()).toMatchObject({ truncated: false });
     expect(full.headers['site-doctor-truncated']).toBeUndefined();
+
+    // 50,001 probes, one a second, starting a day ago: one more than an export carries.
+    const start = server.clock.now - 86_400_000;
+    const insert = server.db.prepare(
+      "INSERT INTO probes (monitor_id, at, outcome, maintenance, attempts, status, error, ttfb_ms, total_ms) VALUES (?, ?, 'up', 0, 1, 200, NULL, 50, 60)",
+    );
+    server.db.exec('BEGIN');
+    for (let i = 0; i < 50_001; i += 1) insert.run(monitor.id, start + i * 1000);
+    server.db.exec('COMMIT');
+    const cut = await server.app.inject({
+      url: `/api/monitors/${monitor.id}/export?from=${start}`,
+      headers: auth,
+    });
+    expect(cut.headers['site-doctor-truncated']).toBe('true');
+    const body = cut.json() as { probes: { at: string }[]; truncated: boolean };
+    expect(body.truncated).toBe(true);
+    expect(body.probes).toHaveLength(50_000);
+    expect(body.probes[0]?.at).toBe(new Date(start).toISOString());
   });
 });
