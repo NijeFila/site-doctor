@@ -53,6 +53,7 @@ const en = {
     rateLimited: (seconds: number) =>
       `Too many checks right now. Try again in ${Math.ceil(seconds / 60)} minute(s).`,
     network: 'The server could not be reached. Check your connection and try again.',
+    interrupted: 'The check stopped before it finished. Start it again to get a full report.',
   },
   report: {
     title: (target: string) => `Report for ${target}`,
@@ -333,6 +334,8 @@ const sr: Strings = {
     rateLimited: (seconds) =>
       `Trenutno je previše provera. Pokušajte ponovo za ${Math.ceil(seconds / 60)} min.`,
     network: 'Server nije dostupan. Proverite vezu i pokušajte ponovo.',
+    interrupted:
+      'Provera je prekinuta pre kraja. Pokrenite je ponovo da biste dobili ceo izveštaj.',
   },
   report: {
     title: (target) => `Izveštaj za ${target}`,

@@ -97,6 +97,9 @@ export async function streamScan(
       newline = buffer.indexOf('\n');
     }
   }
+  // A proxy may drop the final newline; the last line is still a complete event.
+  const rest = buffer.trim();
+  if (rest !== '') onEvent(JSON.parse(rest) as StreamedEvent);
 }
 
 export function fetchReport(id: string, lang: Locale): Promise<Report> {

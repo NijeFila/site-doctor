@@ -61,6 +61,7 @@ export function CheckView({ profile, info }: { profile: ScanProfile; info: Serve
     const abort = new AbortController();
     controller.current = abort;
     let latest: CheckResult[] = [];
+    let finished = false;
     setPhase({ kind: 'running', total: 0, results: [], titles: new Map() });
     try {
       await streamScan(
@@ -86,11 +87,16 @@ export function CheckView({ profile, info }: { profile: ScanProfile; info: Serve
             const results = latest;
             setPhase((current) => (current.kind === 'running' ? { ...current, results } : current));
           } else {
+            finished = true;
             setPhase({ kind: 'done', report: event.report, storedAs: event.storedAs ?? null });
             requestAnimationFrame(() => resultsHeading.current?.querySelector('h2')?.focus());
           }
         },
       );
+      // The connection ended cleanly but without the report (a restart or a proxy timeout);
+      // without this the page would show a scan in progress for ever.
+      if (!finished && !abort.signal.aborted)
+        setPhase({ kind: 'error', message: t.scan.interrupted });
     } catch (error) {
       if (abort.signal.aborted) return;
       if (error instanceof ApiError && error.status === 400) {
