@@ -1,4 +1,5 @@
 import {
+  list,
   num,
   pluralEn,
   pluralSr,
@@ -425,7 +426,7 @@ export const en = {
         },
         refused: {
           summary: (p) =>
-            `The sitemap turned Site Doctor away (${str(p, 'files')}). Bot protection or a firewall may treat search engines differently, so this is not a verdict.`,
+            `${list(p, 'files').length > 0 ? `The sitemap turned Site Doctor away (${str(p, 'files')}).` : 'Bot protection or a firewall turned Site Doctor away, so the sitemap could not be checked.'} Search engines may be treated differently, so this is not a verdict.`,
         },
       },
     },
@@ -830,7 +831,7 @@ export const sr: TranslationOf<typeof en> = {
         },
         refused: {
           summary: (p) =>
-            `Sitemap je odbio Site Doctor (${str(p, 'files')}). Zaštita od botova ili firewall možda drugačije tretiraju pretraživače, pa ovo nije ocena.`,
+            `${list(p, 'files').length > 0 ? `Sitemap je odbio Site Doctor (${str(p, 'files')}).` : 'Zaštita od botova ili firewall odbili su Site Doctor, pa sitemap nije proveren.'} Pretraživači možda prolaze drugačije, pa ovo nije ocena.`,
         },
       },
     },

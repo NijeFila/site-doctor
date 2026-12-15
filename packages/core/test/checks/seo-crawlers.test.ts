@@ -316,10 +316,9 @@ describe('a site that turns Site Doctor away', () => {
       status: 'inconclusive',
       outcome: 'refused',
     });
-    expect(run.result('seo.sitemap')).toMatchObject({
-      status: 'inconclusive',
-      outcome: 'refused',
-    });
+    const sitemap = run.result('seo.sitemap');
+    expect(sitemap).toMatchObject({ status: 'inconclusive', outcome: 'refused' });
+    expect(sitemap.summary).not.toContain('()');
     expect(run.result('crawlers.search-engines').status).toBe('unavailable');
     expect(run.result('crawlers.ai-search').status).toBe('unavailable');
   });
