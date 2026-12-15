@@ -18,6 +18,15 @@ export class WindowCounter {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** Seconds until `key` may be used again, or 0 when a use would be allowed. Counts nothing. */
+  wait(key: string): number {
+    const now = this.now();
+    const window = this.windows.get(key);
+    if (window === undefined || now - window.start >= this.windowMs) return 0;
+    if (window.count < this.limit) return 0;
+    return Math.max(1, Math.ceil((window.start + this.windowMs - now) / 1000));
+  }
+
   /** Counts one use of `key`. Returns 0 when allowed, otherwise seconds until the window resets. */
   take(key: string): number {
     const now = this.now();
@@ -31,6 +40,12 @@ export class WindowCounter {
     window.count += 1;
     if (this.windows.size > 50_000) this.sweep(now);
     return 0;
+  }
+
+  /** Gives back a use that did not happen after all (the request never started). */
+  refund(key: string): void {
+    const window = this.windows.get(key);
+    if (window !== undefined && window.count > 0) window.count -= 1;
   }
 
   private sweep(now: number): void {

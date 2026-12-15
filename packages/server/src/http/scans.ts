@@ -109,20 +109,16 @@ class ScanAdmission {
     this.slots = new Semaphore(config.limits.maxConcurrentScans, config.limits.maxQueuedScans);
   }
 
-  /** Returns an error to send, or null when the scan may start. */
+  /**
+   * Returns an error to send, or null when the scan may start. Both limits are checked before
+   * either is counted, so a refused request uses up nothing: otherwise a client over its own
+   * limit could still exhaust any domain's limit for everyone.
+   */
   check(
     client: string,
     domain: string,
   ): { status: number; code: string; message: string; retryAfter: number } | null {
-    const target = this.perTarget.take(domain);
-    if (target > 0)
-      return {
-        status: 429,
-        code: 'target_rate_limited',
-        message: `${domain} was checked several times in the last minutes; try again later.`,
-        retryAfter: target,
-      };
-    const own = this.perClient.take(client);
+    const own = this.perClient.wait(client);
     if (own > 0)
       return {
         status: 429,
@@ -130,19 +126,44 @@ class ScanAdmission {
         message: 'Too many scans from your address; try again later.',
         retryAfter: own,
       };
+    const target = this.perTarget.wait(domain);
+    if (target > 0)
+      return {
+        status: 429,
+        code: 'target_rate_limited',
+        message: `${domain} was checked several times in the last minutes; try again later.`,
+        retryAfter: target,
+      };
+    this.perClient.take(client);
+    this.perTarget.take(domain);
     return null;
+  }
+
+  /** For a scan that was admitted but never ran (no free slot, client gone). */
+  refund(client: string, domain: string): void {
+    this.perClient.refund(client);
+    this.perTarget.refund(domain);
   }
 }
 
 /** Aborts when the client goes away before the response is finished. */
 function disconnectSignal(reply: FastifyReply): AbortSignal {
   const controller = new AbortController();
+  const socket = reply.raw.socket;
+  const detach = () => {
+    reply.raw.off('close', onClose);
+    socket?.off('close', onClose);
+  };
   const onClose = () => {
     if (!reply.raw.writableFinished) controller.abort();
+    detach();
   };
   reply.raw.on('close', onClose);
   // A pipelined request queued behind another never sees its response close; the socket does.
-  reply.raw.socket?.once('close', onClose);
+  // On a keep-alive connection the socket outlives the response, so the listener must go
+  // when the response is done.
+  socket?.on('close', onClose);
+  reply.raw.once('finish', detach);
   return controller.signal;
 }
 
@@ -183,7 +204,8 @@ export function registerScanRoutes(app: FastifyInstance, deps: ScanRouteDeps): v
       const unknown = unknownSelections(builtinRegistry.checks, body.checks ?? []);
       if (unknown.length > 0)
         return sendError(reply, 400, 'unknown_checks', `Unknown checks: ${unknown.join(', ')}`);
-      const refused = admission.check(clientKey(request.ip), target.domain);
+      const client = clientKey(request.ip);
+      const refused = admission.check(client, target.domain);
       if (refused !== null)
         return sendError(reply, refused.status, refused.code, refused.message, refused.retryAfter);
 
@@ -192,6 +214,7 @@ export function registerScanRoutes(app: FastifyInstance, deps: ScanRouteDeps): v
       try {
         release = await admission.slots.acquire(signal);
       } catch (error) {
+        admission.refund(client, target.domain);
         if (error instanceof QueueFullError)
           return sendError(reply, 503, 'busy', error.message, 15);
         return sendError(reply, 499, 'cancelled', 'The request was cancelled.');
@@ -272,7 +295,8 @@ export function registerScanRoutes(app: FastifyInstance, deps: ScanRouteDeps): v
         if (error instanceof TargetError) return sendError(reply, 400, error.code, error.message);
         throw error;
       }
-      const refused = admission.check(clientKey(request.ip), domain);
+      const client = clientKey(request.ip);
+      const refused = admission.check(client, domain);
       if (refused !== null)
         return sendError(reply, refused.status, refused.code, refused.message, refused.retryAfter);
       const signal = disconnectSignal(reply);
@@ -280,6 +304,7 @@ export function registerScanRoutes(app: FastifyInstance, deps: ScanRouteDeps): v
       try {
         release = await admission.slots.acquire(signal);
       } catch (error) {
+        admission.refund(client, domain);
         if (error instanceof QueueFullError)
           return sendError(reply, 503, 'busy', error.message, 15);
         return sendError(reply, 499, 'cancelled', 'The request was cancelled.');

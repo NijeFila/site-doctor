@@ -1,3 +1,5 @@
+import http from 'node:http';
+import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Report } from '@site-doctor/core';
 import { loadConfig, ConfigError } from '../src/config.js';
@@ -84,6 +86,66 @@ describe('scan API', () => {
     expect(third.statusCode).toBe(429);
     expect(third.json()).toMatchObject({ error: 'target_rate_limited' });
     expect(Number(third.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it("does not let a client over its own limit use up a domain's limit", async () => {
+    server = await testServer({
+      SITE_DOCTOR_SCANS_PER_HOUR: '1',
+      SITE_DOCTOR_SCANS_PER_TARGET: '2',
+    });
+    const scanOnce = (ip: string, target: string) =>
+      server!.app.inject({
+        method: 'POST',
+        url: '/api/scans',
+        remoteAddress: ip,
+        payload: { target, checks: ['http.reachability'] },
+      });
+    expect((await scanOnce('203.0.113.1', 'example.org')).statusCode).toBe(200);
+    for (let i = 0; i < 3; i += 1) {
+      const refused = await scanOnce('203.0.113.1', 'example.com');
+      expect(refused.json()).toMatchObject({ error: 'rate_limited' });
+    }
+    expect((await scanOnce('203.0.113.2', 'example.com')).statusCode).toBe(200);
+  });
+
+  it('does not pile up listeners on a keep-alive connection', async () => {
+    server = await testServer({
+      SITE_DOCTOR_SCANS_PER_HOUR: '100',
+      SITE_DOCTOR_SCANS_PER_TARGET: '100',
+    });
+    const sockets: Socket[] = [];
+    server.app.server.on('connection', (socket: Socket) => sockets.push(socket));
+    await server.app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = server.app.server.address() as AddressInfo;
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    const scanOnce = () =>
+      new Promise<void>((resolve, reject) => {
+        const request = http.request(
+          {
+            host: '127.0.0.1',
+            port,
+            path: '/api/scans',
+            method: 'POST',
+            agent,
+            headers: { 'content-type': 'application/json' },
+          },
+          (response) => {
+            response.resume();
+            response.on('end', () => resolve());
+          },
+        );
+        request.on('error', reject);
+        request.end(JSON.stringify({ target: 'example.com', checks: ['http.reachability'] }));
+      });
+    try {
+      await scanOnce();
+      const baseline = sockets[0]?.listenerCount('close') ?? 0;
+      for (let i = 0; i < 5; i += 1) await scanOnce();
+      expect(sockets).toHaveLength(1);
+      expect(sockets[0]?.listenerCount('close')).toBe(baseline);
+    } finally {
+      agent.destroy();
+    }
   });
 
   it('requires the token when scans are private', async () => {
