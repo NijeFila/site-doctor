@@ -135,6 +135,8 @@ interface ServerAnswer {
   address: string;
   authoritative: boolean;
   serial: number | null;
+  /** SOA MNAME: the primary this server says the zone comes from. */
+  primary: string | null;
   ns: string[];
   failure: string | null;
 }
@@ -150,8 +152,17 @@ async function askAuthoritative(
     ctx.dns(zone, 'NS', { server: address, recursionDesired: false }),
   ]);
   if (!soa.ok)
-    return { server, address, authoritative: false, serial: null, ns: [], failure: soa.error.code };
-  const serial = recordsOf(soa.value, 'SOA')[0]?.data.serial ?? null;
+    return {
+      server,
+      address,
+      authoritative: false,
+      serial: null,
+      primary: null,
+      ns: [],
+      failure: soa.error.code,
+    };
+  const record = recordsOf(soa.value, 'SOA')[0]?.data;
+  const serial = record?.serial ?? null;
   const authoritative =
     soa.value.rcode === 'NOERROR' && soa.value.flags.authoritative && serial !== null;
   return {
@@ -159,9 +170,44 @@ async function askAuthoritative(
     address,
     authoritative,
     serial,
+    primary: record === undefined ? null : normalizeName(record.mname),
     ns: ns.ok ? recordsOf(ns.value, 'NS').map((r) => r.data.target) : [],
     failure: authoritative ? null : soa.value.rcode,
   };
+}
+
+/** RFC 1982 serial number arithmetic: whether `a` is a later version than `b`. */
+function serialAfter(a: number, b: number): boolean {
+  const diff = (a - b + 2 ** 32) % 2 ** 32;
+  return diff !== 0 && diff < 2 ** 31;
+}
+
+/**
+ * Serials that disagree in a way that suggests stale secondaries. Only servers that name the
+ * same primary are compared: with two DNS providers each keeps its own numbering. When the
+ * primary itself answers and another server is ahead of it, the provider does not copy the
+ * zone by serial at all (large anycast networks number each server separately), so there is
+ * nothing to conclude either.
+ */
+export function staleSerials(
+  answers: Pick<ServerAnswer, 'server' | 'serial' | 'primary'>[],
+): number[] {
+  const groups = new Map<string, { server: string; serial: number }[]>();
+  for (const answer of answers) {
+    if (answer.serial === null || answer.primary === null) continue;
+    const group = groups.get(answer.primary) ?? [];
+    group.push({ server: normalizeName(answer.server), serial: answer.serial });
+    groups.set(answer.primary, group);
+  }
+  const mismatched = new Set<number>();
+  for (const [primary, group] of groups) {
+    const serials = [...new Set(group.map((g) => g.serial))];
+    if (serials.length < 2) continue;
+    const primarySerial = group.find((g) => g.server === primary)?.serial;
+    if (primarySerial !== undefined && serials.some((s) => serialAfter(s, primarySerial))) continue;
+    for (const serial of serials) mismatched.add(serial);
+  }
+  return [...mismatched];
 }
 
 /** NS records the parent zone hands out for `zone` (the delegation), from a referral. */
@@ -219,9 +265,7 @@ export const delegation = defineCheck({
       problem: answer.failure,
     }));
     const childNs = [...new Set(answers.flatMap((answer) => answer.ns))].sort();
-    const serials = [
-      ...new Set(answers.map((a) => a.serial).filter((s): s is number => s !== null)),
-    ];
+    const serials = staleSerials(answers);
     const lame = answers.filter((answer) => !answer.authoritative).map((answer) => answer.server);
     const params = {
       zone,

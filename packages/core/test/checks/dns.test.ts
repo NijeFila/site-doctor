@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { staleSerials } from '../../src/checks/dns/checks.js';
 import { dnsModule } from '../../src/checks/dns/index.js';
 import { cert, rr, type FakeSite } from '../helpers/fake-net.js';
 import { runModule } from '../helpers/run.js';
@@ -150,6 +151,55 @@ describe('dns.delegation', () => {
     expect(
       (await runModule(dnsModule, 'example.com', sets, opts)).result('dns.delegation').outcome,
     ).toBe('mismatch');
+  });
+});
+
+describe('staleSerials', () => {
+  const answer = (server: string, serial: number, primary: string) => ({ server, serial, primary });
+
+  it('compares serials only among servers that share a primary', () => {
+    // Two providers, each with its own numbering (one of them always uses 1).
+    expect(
+      staleSerials([
+        answer('dns1.provider-a.net', 1656468023, 'dns1.provider-a.net'),
+        answer('dns2.provider-a.net', 1656468023, 'dns1.provider-a.net'),
+        answer('ns-1.provider-b.org', 1, 'ns-1.provider-b.org'),
+        answer('ns-2.provider-b.org', 1, 'ns-1.provider-b.org'),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('draws no conclusion when a server is ahead of the primary', () => {
+    expect(
+      staleSerials([
+        answer('ns1.big.example', 1043360721, 'ns1.big.example'),
+        answer('ns2.big.example', 1043926239, 'ns1.big.example'),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('reports secondaries behind the primary, or disagreeing behind a hidden primary', () => {
+    expect(
+      staleSerials([
+        answer('ns1.host.example', 2026120401, 'ns1.host.example'),
+        answer('ns2.host.example', 2026110101, 'ns1.host.example'),
+      ]).sort(),
+    ).toEqual([2026110101, 2026120401]);
+    expect(
+      staleSerials([
+        answer('ns1.host.example', 7, 'hidden.host.example'),
+        answer('ns2.host.example', 8, 'hidden.host.example'),
+      ]).sort(),
+    ).toEqual([7, 8]);
+  });
+
+  it('handles serial wrap-around (RFC 1982)', () => {
+    expect(
+      staleSerials([
+        answer('ns1.host.example', 5, 'ns1.host.example'),
+        answer('ns2.host.example', 4294967290, 'ns1.host.example'),
+      ]).sort((a, b) => a - b),
+    ).toEqual([5, 4294967290]);
   });
 });
 
