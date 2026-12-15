@@ -99,6 +99,18 @@ describe('http.https-redirect', () => {
     });
   });
 
+  it('judges the redirect when the HTTPS side then fails', async () => {
+    const site = healthySite();
+    site.http!['https://example.com/'] = 'tls_error';
+    const run = await runModule(httpModule, 'example.com', site);
+    expect(run.result('http.reachability')).toMatchObject({ status: 'fail', outcome: 'tls-error' });
+    expect(run.result('http.https-redirect')).toMatchObject({
+      status: 'pass',
+      outcome: 'redirects',
+      params: { finalUrl: 'https://example.com/', redirects: 1 },
+    });
+  });
+
   it('warns about a temporary redirect', async () => {
     const site = healthySite();
     site.http!['http://example.com/'] = {

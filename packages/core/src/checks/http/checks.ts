@@ -151,7 +151,13 @@ export const httpsRedirect = defineCheck({
     const evidence = chainEvidence(chain);
     const extra = { evidence, sources: [HTTP_SOURCE] };
 
-    if (chain.outcome === 'error') {
+    // Redirected to HTTPS, and the HTTPS request failed: the redirect itself works, and
+    // http.reachability reports what is wrong with the HTTPS side.
+    const failedAtHttps =
+      chain.outcome === 'error' &&
+      chain.hops.length > 0 &&
+      chain.failedUrl?.startsWith('https:') === true;
+    if (chain.outcome === 'error' && !failedAtHttps) {
       const error = chain.error;
       if (
         error !== undefined &&
@@ -169,19 +175,20 @@ export const httpsRedirect = defineCheck({
         evidence: error === undefined ? evidence : [...evidence, ...errorEvidence(error)],
       });
     }
-    if (chain.outcome !== 'ok') return outcome.fail('broken-redirect', 'high', extra);
+    if (chain.outcome !== 'ok' && !failedAtHttps)
+      return outcome.fail('broken-redirect', 'high', extra);
 
-    const final = chain.hops.at(-1);
+    const finalUrl = failedAtHttps ? (chain.failedUrl ?? '') : chain.hops.at(-1)?.url;
     const first = chain.hops[0];
-    if (final === undefined || first === undefined)
+    if (finalUrl === undefined || first === undefined)
       return outcome.other('not-measured', 'inconclusive', extra);
 
     const params = {
-      finalUrl: final.url,
+      finalUrl,
       firstStatus: first.status,
-      redirects: chain.hops.length - 1,
+      redirects: failedAtHttps ? chain.hops.length : chain.hops.length - 1,
     };
-    if (!final.url.startsWith('https:')) {
+    if (!finalUrl.startsWith('https:')) {
       return outcome.fail('no-redirect', 'medium', { ...extra, params });
     }
     if (!firstRedirectIsHttps(first)) return outcome.warn('indirect', 'low', { ...extra, params });
