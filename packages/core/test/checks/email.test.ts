@@ -93,6 +93,31 @@ describe('email.spf', () => {
     expect(result.params.lookups).toBeGreaterThan(10);
   });
 
+  it('counts a shared include twice without calling it a loop, and still finds real loops', async () => {
+    const shared = mailDomain({
+      'example.com': {
+        MX: [rr.mx(10, 'mx1.mailhost.net')],
+        TXT: [rr.txt('v=spf1 include:a.vendor.net include:b.vendor.net -all')],
+      },
+      'a.vendor.net': { TXT: [rr.txt('v=spf1 include:_spf.mailhost.net ~all')] },
+      'b.vendor.net': { TXT: [rr.txt('v=spf1 include:_spf.mailhost.net ~all')] },
+    });
+    const ok = (await run(shared)).result('email.spf');
+    expect(ok).toMatchObject({ status: 'pass', outcome: 'strict' });
+    expect(ok.params.lookups).toBe(4);
+
+    const looped = mailDomain({
+      'example.com': {
+        MX: [rr.mx(10, 'mx1.mailhost.net')],
+        TXT: [rr.txt('v=spf1 include:a.vendor.net -all')],
+      },
+      'a.vendor.net': { TXT: [rr.txt('v=spf1 include:example.com ~all')] },
+    });
+    const loop = (await run(looped)).result('email.spf');
+    expect(loop).toMatchObject({ status: 'fail', outcome: 'syntax' });
+    expect(loop.params.errors).toEqual(['example.com is included in a loop']);
+  });
+
   it('fails on two SPF records, a missing include and +all', async () => {
     const two = mailDomain({
       'example.com': {

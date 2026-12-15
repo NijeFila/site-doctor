@@ -93,7 +93,9 @@ interface SpfWalk {
   usesPtr: boolean;
   usesMacros: boolean;
   tree: string[];
-  visited: Set<string>;
+  /** Domains on the include path being walked. A domain reached again by another path is
+   * not a loop: receivers evaluate it again and count its lookups again. */
+  path: Set<string>;
   measurementFailed: boolean;
 }
 
@@ -113,12 +115,26 @@ async function walkSpf(
   record?: string,
 ): Promise<void> {
   const indent = '  '.repeat(depth);
-  if (walk.visited.has(domain)) {
+  if (walk.path.has(domain)) {
     walk.errors.push(`${domain} is included in a loop`);
     return;
   }
-  walk.visited.add(domain);
+  walk.path.add(domain);
+  try {
+    await walkRecord(ctx, domain, walk, depth, indent, record);
+  } finally {
+    walk.path.delete(domain);
+  }
+}
 
+async function walkRecord(
+  ctx: ScanContext,
+  domain: string,
+  walk: SpfWalk,
+  depth: number,
+  indent: string,
+  record: string | undefined,
+): Promise<void> {
   let text = record;
   if (text === undefined) {
     const txt = await txtAt(ctx, domain);
@@ -199,7 +215,7 @@ export const spf = defineCheck({
       usesPtr: false,
       usesMacros: false,
       tree: [],
-      visited: new Set(),
+      path: new Set(),
       measurementFailed: false,
     };
     await walkSpf(ctx, domain, walk, 0, record);
