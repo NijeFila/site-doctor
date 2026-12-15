@@ -4,6 +4,70 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 report, snapshot and comparison formats have their own schema versions
 ([docs/report-format.md](docs/report-format.md)).
 
+## 1.2.0 – 2026-12-15
+
+Fewer false alarms, found by checking real websites, and several fixes to monitoring.
+
+Website checks
+
+- Inline SVG icons no longer count as page titles. Their `<title>` elements made any page
+  with a logo look as if it had several titles.
+- When a site cannot be reached at all, the robots.txt, sitemap and crawler checks refer to
+  "Website responds". Before, an expired certificate also produced "robots.txt cannot be
+  reached" and "search engines are blocked", six problems for one cause.
+- When bot protection or a firewall turns Site Doctor away, robots.txt and the sitemap are
+  reported as not judged instead of as problems with the site.
+- Sitemaps: an HTML page or a 403 at the guessed `/sitemap.xml` means there is no sitemap;
+  a valid sitemap sent as `text/html` is read; one empty file in a sitemap index no longer
+  makes the whole sitemap "empty", and the result says how many listed files were not
+  opened; only URLs on the scanned site are sampled.
+- A plain HTTP address that redirects to HTTPS is judged even when the HTTPS site then fails
+  (for example on an expired certificate).
+- SOA serials are compared only among nameservers that name the same primary. Domains with
+  two DNS providers, and providers that number each server separately, no longer get a
+  warning about outdated records.
+- Security headers: `frame-ancestors` in a `<meta>` policy no longer counts as protection
+  against framing, several policies in one header are read separately, a relative
+  `<base href>` no longer hides plain-HTTP scripts, and cookies on error or bot-protection
+  pages are not judged. Cookies that CDNs add after their cache no longer trigger the
+  caching warning.
+- Two SPF includes that share a record are no longer reported as a loop.
+- An HSTS lifetime under a day is given in hours or seconds instead of "0 days".
+- New outcome codes: `no-page` for `seo.robots-txt`, `seo.sitemap`,
+  `crawlers.search-engines`, `crawlers.ai-search`, `crawlers.ai-training` and
+  `crawlers.user-fetchers`; `refused` for `seo.robots-txt` and `seo.sitemap`.
+
+Server and monitoring
+
+- A scan refused by the per-client limit no longer counts against the domain's limit, so
+  one client cannot stop everyone else from checking a domain. A scan that never starts is
+  not counted at all.
+- Disabling or deleting a monitor resolves its open incident and sends `incident.resolved`.
+  A probe still running at that moment is discarded.
+- A monitor's webhooks arrive in the order the events happened, and one slow receiver no
+  longer delays every other monitor's alerts.
+- A 60-second monitor makes 60 probes an hour. Before, random delays added up and a healthy
+  monitor showed about 91 % coverage.
+- Availability summaries cover exactly the requested period instead of the whole hours
+  around it.
+- A failed monitoring round is logged instead of stopping the server, and shutdown waits for
+  rounds in progress.
+- Times without an offset are read as UTC. The probe export says when it stops at 50,000
+  probes (`truncated` in JSON, `Site-Doctor-Truncated` header).
+- An admin token containing a space is refused at start-up; it could never be sent.
+- Each scan on a keep-alive connection no longer leaves a listener behind.
+
+Web interface
+
+- A scan whose connection ends before the report arrives shows an error instead of running
+  forever.
+- Reports list the checks that did not apply in a collapsed section at the end.
+
+Library
+
+- A scan that is abandoned before it finishes cancels its running checks, and a custom check
+  that throws before returning a promise becomes an `internal-error` result.
+
 ## 1.1.0 – 2026-12-08
 
 - Monitors can list HTTP 4xx status codes that count as up, for a page behind a password
