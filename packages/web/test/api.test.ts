@@ -36,4 +36,18 @@ describe('streamScan', () => {
     );
     expect(events.map((e) => e.type)).toEqual(['started', 'result', 'finished']);
   });
+
+  it('ignores a last line cut off in the middle, so the caller sees no report', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ndjsonResponse(['{"type":"started","checks":[]}\n{"type":"fini'])),
+    );
+    const events: StreamedEvent[] = [];
+    await streamScan(
+      { target: 'example.com', profile: 'site', lang: 'en' },
+      new AbortController().signal,
+      (event) => events.push(event),
+    );
+    expect(events.map((e) => e.type)).toEqual(['started']);
+  });
 });

@@ -97,9 +97,17 @@ export async function streamScan(
       newline = buffer.indexOf('\n');
     }
   }
-  // A proxy may drop the final newline; the last line is still a complete event.
+  // A proxy may drop the final newline; the last line is then still a complete event. A line
+  // cut off in the middle is no event at all: the caller sees that no report arrived.
   const rest = buffer.trim();
-  if (rest !== '') onEvent(JSON.parse(rest) as StreamedEvent);
+  if (rest === '') return;
+  let last: StreamedEvent;
+  try {
+    last = JSON.parse(rest) as StreamedEvent;
+  } catch {
+    return;
+  }
+  onEvent(last);
 }
 
 export function fetchReport(id: string, lang: Locale): Promise<Report> {
