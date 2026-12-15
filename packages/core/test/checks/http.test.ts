@@ -111,6 +111,19 @@ describe('http.https-redirect', () => {
     });
   });
 
+  it('leaves a failing HTTPS target open when the start page itself loads', async () => {
+    const site = healthySite();
+    site.http!['http://example.com/'] = {
+      status: 301,
+      headers: { location: 'https://example.com/landing' },
+    };
+    const run = await runModule(httpModule, 'example.com', site);
+    expect(run.result('http.https-redirect')).toMatchObject({
+      status: 'inconclusive',
+      outcome: 'not-measured',
+    });
+  });
+
   it('warns about a temporary redirect', async () => {
     const site = healthySite();
     site.http!['http://example.com/'] = {

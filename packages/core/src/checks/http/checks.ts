@@ -9,6 +9,7 @@ import {
   getPage,
   getPlainHttpEntry,
   isBotChallenge,
+  originOf,
 } from '../shared/page.js';
 
 const HTTP_SOURCE = { kind: 'http' } as const;
@@ -151,12 +152,16 @@ export const httpsRedirect = defineCheck({
     const evidence = chainEvidence(chain);
     const extra = { evidence, sources: [HTTP_SOURCE] };
 
-    // Redirected to HTTPS, and the HTTPS request failed: the redirect itself works, and
-    // http.reachability reports what is wrong with the HTTPS side.
+    // Redirected to the HTTPS site, which then failed the same way the start page did: the
+    // redirect itself works, and http.reachability already reports the HTTPS failure.
+    const main = await getMainPage(ctx);
     const failedAtHttps =
       chain.outcome === 'error' &&
       chain.hops.length > 0 &&
-      chain.failedUrl?.startsWith('https:') === true;
+      main.outcome === 'error' &&
+      chain.failedUrl !== undefined &&
+      chain.failedUrl.startsWith('https:') &&
+      originOf(chain.failedUrl) === originOf(main.failedUrl ?? ctx.target.url.toString());
     if (chain.outcome === 'error' && !failedAtHttps) {
       const error = chain.error;
       if (
