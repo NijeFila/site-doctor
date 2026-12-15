@@ -119,4 +119,68 @@ describe('scan runner', () => {
     );
     expect(report.results.map((r) => [r.id, r.title])).toEqual([['demo.b', 'Provera b']]);
   });
+
+  it('turns a check that throws before returning a promise into an internal error', async () => {
+    const registry = createRegistry([
+      module({
+        broken: () => {
+          throw new Error('not async');
+        },
+        fine: async () => outcome.pass('fine'),
+      }),
+    ]);
+    const report = await runScan('example.com', net, { profile: 'site' }, registry);
+    expect(report.results.map((r) => [r.id, r.outcome])).toEqual([
+      ['demo.broken', 'internal-error'],
+      ['demo.fine', 'fine'],
+    ]);
+  });
+
+  it('cancels running checks when the consumer stops reading the scan', async () => {
+    let seen: AbortSignal | undefined;
+    const registry = createRegistry([
+      {
+        name: 'demo',
+        checks: [
+          defineCheck({
+            id: 'demo.quick',
+            category: 'availability',
+            profiles: ['site'],
+            run: async () => outcome.pass('fine'),
+          }),
+          defineCheck({
+            id: 'demo.waits',
+            category: 'availability',
+            profiles: ['site'],
+            run: async (ctx) => {
+              seen = ctx.signal;
+              await wait(5_000);
+              return outcome.pass('fine');
+            },
+          }),
+        ],
+        messages: {
+          en: {
+            checks: {
+              'demo.quick': { title: 'Q', outcomes: {} },
+              'demo.waits': { title: 'W', outcomes: {} },
+            },
+            labels: {},
+          },
+          sr: {
+            checks: {
+              'demo.quick': { title: 'Q', outcomes: {} },
+              'demo.waits': { title: 'W', outcomes: {} },
+            },
+            labels: {},
+          },
+        },
+      },
+    ]);
+    for await (const event of scan('example.com', net, { profile: 'site' }, registry)) {
+      if (event.type === 'result') break;
+    }
+    expect(seen).toBeDefined();
+    expect(seen?.aborted).toBe(true);
+  });
 });

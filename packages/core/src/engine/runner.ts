@@ -79,14 +79,21 @@ async function runOne(
       timeoutMs,
     );
   });
-  const work = check.run(ctx).catch((error: unknown): CheckOutcome => ({
-    outcome: 'internal-error',
-    status: 'inconclusive',
-    severity: 'info',
-    evidence: [
-      { type: 'fact', key: 'error', value: error instanceof Error ? error.message : String(error) },
-    ],
-  }));
+  // Starting inside then() also catches a custom check that throws before returning a promise.
+  const work = Promise.resolve()
+    .then(() => check.run(ctx))
+    .catch((error: unknown): CheckOutcome => ({
+      outcome: 'internal-error',
+      status: 'inconclusive',
+      severity: 'info',
+      evidence: [
+        {
+          type: 'fact',
+          key: 'error',
+          value: error instanceof Error ? error.message : String(error),
+        },
+      ],
+    }));
   try {
     const settled = await Promise.race([work, timeout, stopped]);
     if (settled === STOPPED) return STOPPED;
@@ -175,6 +182,9 @@ export async function* scan(
   } finally {
     clearTimeout(totalTimer);
     options.signal?.removeEventListener('abort', onCancel);
+    // Stops requests of checks still running when the consumer stops reading early; after a
+    // complete scan nothing is left to stop.
+    controller.abort();
   }
 
   // Keep registry order in the report so two reports of the same site line up.
