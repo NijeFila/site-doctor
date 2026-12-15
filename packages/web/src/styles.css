@@ -539,6 +539,16 @@ progress {
 .fix-list li {
   padding-block: 2px;
 }
+.not-applicable {
+  margin-top: calc(var(--space) * 4);
+}
+.not-applicable ul {
+  padding-left: calc(var(--space) * 2.5);
+  color: var(--muted);
+}
+.not-applicable li + li {
+  margin-top: calc(var(--space) * 0.5);
+}
 .category-title {
   margin-top: calc(var(--space) * 4);
   padding-bottom: 4px;

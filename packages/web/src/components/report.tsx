@@ -31,6 +31,7 @@ export function ReportView({
   const ordered = prioritize(report.results);
   const problems = ordered.filter(isProblem);
   const notJudged = ordered.filter((r) => NOT_JUDGED.has(r.status));
+  const notApplicable = report.results.filter((r) => r.status === 'not_applicable');
   const shown = report.results.filter(
     (r) => r.status !== 'not_applicable' && !NOT_JUDGED.has(r.status),
   );
@@ -153,6 +154,20 @@ export function ReportView({
             <ResultCard key={r.id} result={r} headingLevel={4} />
           ))}
         </section>
+      )}
+
+      {notApplicable.length > 0 && (
+        <details class="not-applicable">
+          <summary>{t.report.notApplicable(notApplicable.length)}</summary>
+          <p class="muted small">{t.report.notApplicableNote}</p>
+          <ul>
+            {notApplicable.map((r) => (
+              <li key={r.id}>
+                <strong>{r.title}</strong>: {r.summary}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );

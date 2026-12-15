@@ -67,6 +67,9 @@ const en = {
     notJudged: 'Could not be judged',
     notJudgedNote:
       'These say what could not be observed. They are not problems with the site or domain.',
+    notApplicable: (n: number) => `Did not apply (${n})`,
+    notApplicableNote:
+      'These checks do not fit this site, or depend on a result above, such as a page that did not load.',
     evidence: 'Evidence',
     limitations: 'What this check cannot see',
     action: 'What to do',
@@ -347,6 +350,9 @@ const sr: Strings = {
     byCategory: 'Svi rezultati',
     notJudged: 'Nije moglo da se oceni',
     notJudgedNote: 'Ovo opisuje šta nije moglo da se vidi. Nisu problemi sa sajtom ni domenom.',
+    notApplicable: (n) => `Nije primenljivo (${n})`,
+    notApplicableNote:
+      'Ove provere se ne odnose na ovaj sajt ili zavise od rezultata iznad, na primer od stranice koja se nije učitala.',
     evidence: 'Dokazi',
     limitations: 'Šta ova provera ne vidi',
     action: 'Šta uraditi',
