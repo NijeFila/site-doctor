@@ -72,6 +72,8 @@ const PASSIVE: Record<string, string[]> = {
   track: ['src'],
 };
 
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+
 function attr(element: Element, name: string): string | null {
   return element.attrs.find((a) => a.name === name)?.value ?? null;
 }
@@ -126,8 +128,11 @@ export function parseHtml(html: string): PageDocument {
     }
     const element = node as Element;
     const tag = element.tagName;
+    // Inline SVG and MathML have elements with HTML names (<title>, <script>, <a>) that are
+    // not part of the document: an SVG <title> is an image caption, not a page title.
+    const foreign = element.namespaceURI !== HTML_NAMESPACE;
 
-    switch (tag) {
+    switch (foreign ? '' : tag) {
       case 'html':
         result.lang = attr(element, 'lang');
         break;
@@ -195,18 +200,22 @@ export function parseHtml(html: string): PageDocument {
       ['active', ACTIVE],
       ['passive', PASSIVE],
     ] as const) {
-      for (const name of table[tag] ?? []) {
+      for (const name of foreign ? [] : (table[tag] ?? [])) {
         const url = attr(element, name);
         if (url !== null && url.trim() !== '')
           result.resources.push({ tag, attribute: name, url: url.trim(), kind });
       }
     }
 
-    const children =
-      tag === 'template'
-        ? (element as DefaultTreeAdapterMap['template']).content.childNodes
-        : element.childNodes;
-    for (const child of children) visit(child, skipText || SKIP_TEXT.has(tag));
+    // Template contents are inert: nothing in them is shown, loaded or read as metadata until
+    // a script clones them. Declarative shadow roots are the exception; browsers render those.
+    if (tag === 'template' && !foreign) {
+      const template = element as DefaultTreeAdapterMap['template'];
+      if (attr(element, 'shadowrootmode') === null) return;
+      for (const child of template.content.childNodes) visit(child, skipText);
+      return;
+    }
+    for (const child of element.childNodes) visit(child, skipText || SKIP_TEXT.has(tag));
   };
 
   visit(document, false);
