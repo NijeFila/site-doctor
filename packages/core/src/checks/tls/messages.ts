@@ -152,11 +152,11 @@ export const en = {
       outcomes: {
         ok: {
           summary: (p) =>
-            `The certificate uses a ${str(p, 'key')} key and a current signature algorithm.`,
+            `The certificate key (${str(p, 'key')}) and its signature algorithm are current.`,
         },
         'weak-key': {
           summary: (p) =>
-            `The certificate uses a ${str(p, 'key')} key, which is too short to be considered secure.`,
+            `The certificate key (${str(p, 'key')}) is too short to be considered secure.`,
           action: 'Issue a new certificate with an RSA key of at least 2048 bits or an ECDSA key.',
         },
         'weak-signature': {

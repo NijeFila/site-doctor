@@ -165,4 +165,11 @@ describe('tls.hostname and details', () => {
     );
     expect(sha1.result('tls.certificate-details').outcome).toBe('weak-signature');
   });
+
+  it('names the key without a guessed article', async () => {
+    const run = await runModule(tlsModule, 'example.com', siteWith({}));
+    expect(run.result('tls.certificate-details').summary).toBe(
+      'The certificate key (EC prime256v1) and its signature algorithm are current.',
+    );
+  });
 });
