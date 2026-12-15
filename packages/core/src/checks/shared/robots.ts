@@ -90,7 +90,8 @@ export function robotsReliability(page: DocumentFact, robots: RobotsFact): Robot
     return 'site-unreachable';
   if (!pageRefused(page)) return 'usable';
   if (robots.state === 'unavailable' && REFUSAL_STATUSES.has(robots.status)) return 'refused';
-  if (robots.state === 'unreachable' && robots.status !== null) return 'refused';
+  // A server error, or a connection the firewall resets, behind a refused start page.
+  if (robots.state === 'unreachable') return 'refused';
   return 'usable';
 }
 

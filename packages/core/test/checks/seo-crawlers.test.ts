@@ -323,6 +323,19 @@ describe('a site that turns Site Doctor away', () => {
     expect(run.result('crawlers.ai-search').status).toBe('unavailable');
   });
 
+  it('draws no verdict when the start page is refused and robots.txt connections are reset', async () => {
+    const run = await runModule(
+      [seoModule, crawlersModule],
+      'example.com',
+      site({
+        'https://example.com/': { status: 403, headers: html, body: 'Forbidden' },
+        'https://example.com/robots.txt': 'connect_reset',
+      }),
+    );
+    expect(run.result('seo.robots-txt').status).toBe('inconclusive');
+    expect(run.result('crawlers.search-engines').status).toBe('unavailable');
+  });
+
   it('does not count refused sitemap samples as problems when the start page is refused too', async () => {
     const run = await seo(
       site({
@@ -351,6 +364,82 @@ describe('sitemap edge cases', () => {
       }),
     );
     expect(run.result('seo.sitemap')).toMatchObject({ status: 'warn', outcome: 'none' });
+  });
+
+  it('reads a valid sitemap at the default address even when it is sent as text/html', async () => {
+    const run = await seo(
+      site({
+        'https://example.com/robots.txt': { status: 404 },
+        'https://example.com/sitemap.xml': {
+          status: 200,
+          headers: html,
+          body: `<urlset ${ns}><url><loc>https://example.com/</loc></url></urlset>`,
+        },
+      }),
+    );
+    expect(run.result('seo.sitemap')).toMatchObject({ status: 'pass', outcome: 'ok-undeclared' });
+  });
+
+  it('treats a 403 at the guessed /sitemap.xml as no sitemap when the site answers normally', async () => {
+    const run = await seo(
+      site({
+        'https://example.com/robots.txt': { status: 404 },
+        'https://example.com/sitemap.xml': { status: 403, body: 'AccessDenied' },
+      }),
+    );
+    expect(run.result('seo.sitemap')).toMatchObject({ status: 'warn', outcome: 'none' });
+  });
+
+  it('names only the refused files, and claims no samples when none were taken', async () => {
+    const refused = await seo(
+      site({
+        'https://example.com/robots.txt': {
+          status: 200,
+          body: 'Sitemap: https://example.com/a.xml\nSitemap: https://example.com/b.xml\n',
+        },
+        'https://example.com/a.xml': { status: 404 },
+        'https://example.com/b.xml': { status: 403 },
+      }),
+    );
+    const summary = refused.result('seo.sitemap').summary;
+    expect(summary).toContain('https://example.com/b.xml');
+    expect(summary).not.toContain('a.xml');
+
+    const elsewhere = await seo(
+      site({
+        'https://example.com/sitemap.xml': {
+          status: 200,
+          headers: xml,
+          body: `<urlset ${ns}><url><loc>https://other.example.org/</loc></url></urlset>`,
+        },
+      }),
+    );
+    expect(elsewhere.result('seo.sitemap').params).toMatchObject({ sampled: 0 });
+  });
+
+  it('agrees the number of unread files in both languages', async () => {
+    const index = (entries: number) =>
+      site({
+        'https://example.com/sitemap.xml': {
+          status: 200,
+          headers: xml,
+          body: `<sitemapindex ${ns}>${Array.from({ length: entries }, (_, i) => `<sitemap><loc>https://example.com/s${i}.xml</loc></sitemap>`).join('')}</sitemapindex>`,
+        },
+        'https://example.com/s0.xml': {
+          status: 200,
+          headers: xml,
+          body: `<urlset ${ns}></urlset>`,
+        },
+        'https://example.com/s1.xml': {
+          status: 200,
+          headers: xml,
+          body: `<urlset ${ns}></urlset>`,
+        },
+      });
+    const one = await seo(index(3));
+    expect(one.result('seo.sitemap').summary).toContain('1 more was not opened');
+    const sr = await seo(index(4), { locale: 'sr' });
+    expect(sr.result('seo.sitemap').summary).toContain('još 2 datoteke nisu otvorene');
   });
 
   it('does not call an index empty because one listed file is empty', async () => {

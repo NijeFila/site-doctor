@@ -42,22 +42,34 @@ const pageSr: PageShared = {
 /** "Lists 120 URLs; the sampled URLs load", adjusted for unread files and empty samples. */
 function sitemapCountEn(p: MessageParams): string {
   const urls = pluralEn(num(p, 'urls'), 'URL', 'URLs');
+  const unread = num(p, 'unread');
   const counted =
-    num(p, 'unread') > 0
-      ? `The ${pluralEn(num(p, 'read'), 'file', 'files')} checked list ${urls}; ${num(p, 'unread')} more were not opened.`
+    unread > 0
+      ? `The ${pluralEn(num(p, 'read'), 'file', 'files')} checked list ${urls}; ${unread} more ${unread === 1 ? 'was' : 'were'} not opened.`
       : `It lists ${urls}.`;
-  return num(p, 'urls') > 0 ? `${counted} The sampled URLs load and may be indexed.` : counted;
+  return sampledCount(p) > 0 ? `${counted} The sampled URLs load and may be indexed.` : counted;
 }
 
 function sitemapCountSr(p: MessageParams): string {
   const urls = pluralSr(num(p, 'urls'), 'adresu', 'adrese', 'adresa');
+  const unread = num(p, 'unread');
   const counted =
-    num(p, 'unread') > 0
-      ? `Proverene datoteke (${num(p, 'read')}) navode ${urls}; još ${num(p, 'unread')} nije otvoreno.`
+    unread > 0
+      ? `Proverene datoteke (${num(p, 'read')}) navode ${urls}; još ${pluralSr(unread, 'datoteka nije otvorena', 'datoteke nisu otvorene', 'datoteka nije otvoreno')}.`
       : `Navodi ${urls}.`;
-  return num(p, 'urls') > 0
+  return sampledCount(p) > 0
     ? `${counted} Uzorkovane adrese se učitavaju i mogu da se indeksiraju.`
     : counted;
+}
+
+/** Reports saved before `sampled` existed sampled whenever there were URLs. */
+function sampledCount(p: MessageParams): number {
+  return p.sampled === undefined ? num(p, 'urls') : num(p, 'sampled');
+}
+
+/** The files that refused; older reports only list every file. */
+function refusedFiles(p: MessageParams): string[] {
+  return p.refused === undefined ? list(p, 'files') : list(p, 'refused');
 }
 
 export const en = {
@@ -426,7 +438,7 @@ export const en = {
         },
         refused: {
           summary: (p) =>
-            `${list(p, 'files').length > 0 ? `The sitemap turned Site Doctor away (${str(p, 'files')}).` : 'Bot protection or a firewall turned Site Doctor away, so the sitemap could not be checked.'} Search engines may be treated differently, so this is not a verdict.`,
+            `${refusedFiles(p).length > 0 ? `The server refused Site Doctor's request for the sitemap (${refusedFiles(p).join(', ')}).` : 'Bot protection or a firewall turned Site Doctor away, so the sitemap could not be checked.'} Search engines may be treated differently, so this is not a verdict.`,
         },
       },
     },
@@ -770,7 +782,7 @@ export const sr: TranslationOf<typeof en> = {
         },
         refused: {
           summary:
-            'Zaštita od botova ili firewall odbili su Site Doctor, ovde i na početnoj stranici, pa robots.txt nije pročitan onako kako ga vide crawleri.',
+            'Zaštita od botova ili firewall odbili su zahteve Site Doctor-a, ovde i na početnoj stranici, pa robots.txt nije pročitan onako kako ga vide crawleri.',
         },
       },
     },
@@ -831,7 +843,7 @@ export const sr: TranslationOf<typeof en> = {
         },
         refused: {
           summary: (p) =>
-            `${list(p, 'files').length > 0 ? `Sitemap je odbio Site Doctor (${str(p, 'files')}).` : 'Zaštita od botova ili firewall odbili su Site Doctor, pa sitemap nije proveren.'} Pretraživači možda prolaze drugačije, pa ovo nije ocena.`,
+            `${refusedFiles(p).length > 0 ? `Server je odbio zahtev Site Doctor-a za sitemap (${refusedFiles(p).join(', ')}).` : 'Zaštita od botova ili firewall odbili su zahteve Site Doctor-a, pa sitemap nije proveren.'} Pretraživači možda prolaze drugačije, pa ovo nije ocena.`,
         },
       },
     },

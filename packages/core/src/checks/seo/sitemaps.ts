@@ -36,6 +36,8 @@ export interface SitemapSummary {
   urlCount: number;
   /** Sitemap files listed in an index but not opened because of the file limit. */
   unread: number;
+  /** Listed URLs that were requested as a sample (same-site URLs only). */
+  sampled: number;
   problems: string[];
   sampleProblems: { url: string; problem: string }[];
 }
@@ -98,6 +100,7 @@ export function getSitemaps(ctx: ScanContext): Promise<SitemapSummary> {
       files: [],
       urlCount: 0,
       unread: 0,
+      sampled: 0,
       problems: [],
       sampleProblems: [],
     };
@@ -116,13 +119,16 @@ export function getSitemaps(ctx: ScanContext): Promise<SitemapSummary> {
     let tooLarge = false;
     let emptyFiles = 0;
 
+    const guessed = declared.length === 0;
+    const turnedAway = pageRefused(page);
     while (queue.length > 0 && files.length < MAX_SITEMAP_FILES) {
       const url = queue.shift() ?? '';
       const fetched = await fetchSitemap(ctx, url);
-      // Without a declaration /sitemap.xml is only a guess; an HTML page there is the site's
-      // "not found" page served with 200, not a broken sitemap.
-      if (fetched.kind === 'ok' && fetched.html && declared.length === 0) {
-        files.push({ url, kind: 'missing', urls: 0, problem: 'HTML page' });
+      // Without a declaration /sitemap.xml is only a guess. Storage services such as S3 answer
+      // 403 for a key that does not exist, so a refusal there means "no sitemap" unless the
+      // whole site turns Site Doctor away.
+      if (fetched.kind === 'refused' && guessed && !turnedAway) {
+        files.push({ url, kind: 'missing', urls: 0, problem: fetched.detail });
         continue;
       }
       if (fetched.kind !== 'ok') {
@@ -161,9 +167,11 @@ export function getSitemaps(ctx: ScanContext): Promise<SitemapSummary> {
           urls.push(...parsed.entries.map((e) => e.loc));
         }
       } catch (error) {
+        // An HTML page at the guessed address is the site's "not found" page served with 200,
+        // not a broken sitemap. (A real sitemap sent as text/html parses above.)
         files.push({
           url,
-          kind: 'unreadable',
+          kind: fetched.html && guessed ? 'missing' : 'unreadable',
           urls: 0,
           problem: fetched.html
             ? 'HTML page'
@@ -182,26 +190,27 @@ export function getSitemaps(ctx: ScanContext): Promise<SitemapSummary> {
       unread: queue.length,
       problems: [...problems],
     };
+    const sample = urls.filter((u) => sameSite(u, pageUrl)).slice(0, SAMPLE_SIZE);
     if (!anyRead) {
-      if (files.some((f) => f.kind === 'refused'))
-        return { ...base, state: 'refused', sampleProblems: [] };
-      if (declared.length === 0 && files.every((f) => f.kind === 'missing'))
-        return { ...base, state: 'none', sampleProblems: [] };
-      return { ...base, state: tooLarge ? 'too-large' : 'unreadable', sampleProblems: [] };
+      const none = { ...base, sampled: 0, sampleProblems: [] };
+      if (files.some((f) => f.kind === 'refused')) return { ...none, state: 'refused' };
+      if (guessed && files.every((f) => f.kind === 'missing')) return { ...none, state: 'none' };
+      return { ...none, state: tooLarge ? 'too-large' : 'unreadable' };
     }
 
     // Only the site's own pages are sampled: a sitemap is untrusted input and must not make
     // Site Doctor send requests to other sites.
-    const turnedAway = pageRefused(page);
     const sampleProblems: { url: string; problem: string }[] = [];
-    for (const url of urls.filter((u) => sameSite(u, pageUrl)).slice(0, SAMPLE_SIZE)) {
+    let sampled = 0;
+    for (const url of sample) {
       const doc = await getDocument(ctx, url);
       const final = doc.chain.hops.at(-1);
-      if (doc.chain.outcome !== 'ok' || final === undefined) {
+      const completed = doc.chain.outcome === 'ok' && final !== undefined;
+      // The site turns Site Doctor away everywhere; this says nothing about the URL.
+      if (turnedAway && completed && isRefusal(final)) continue;
+      sampled += 1;
+      if (!completed || final === undefined) {
         sampleProblems.push({ url, problem: doc.chain.error?.code ?? doc.chain.outcome });
-      } else if (turnedAway && isRefusal(final)) {
-        // The site turns Site Doctor away everywhere; this says nothing about the URL.
-        continue;
       } else if (doc.chain.hops.length > 1) {
         sampleProblems.push({ url, problem: `redirects to ${final.url}` });
       } else if (final.status !== 200) {
@@ -210,6 +219,6 @@ export function getSitemaps(ctx: ScanContext): Promise<SitemapSummary> {
         sampleProblems.push({ url, problem: 'noindex' });
       }
     }
-    return { ...base, state: 'ok', sampleProblems };
+    return { ...base, state: 'ok', sampled, sampleProblems };
   });
 }

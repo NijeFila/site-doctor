@@ -455,6 +455,8 @@ export const sitemap = defineCheck({
       urls: result.urlCount,
       read: result.files.length,
       unread: result.unread,
+      sampled: result.sampled,
+      refused: result.files.filter((f) => f.kind === 'refused').map((f) => f.url),
       declared: result.declared,
       problems: result.problems,
       samples: result.sampleProblems.map((s) => s.url),

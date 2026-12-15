@@ -610,7 +610,7 @@ Profiles: site
 | `minor` | The sitemap works but has small issues: {problems}. |
 | `not-measured` | robots.txt could not be read, so sitemaps could not be located. |
 | `no-page` | The website could not be reached, so its sitemap could not be checked. See “Website responds”. |
-| `refused` | The sitemap turned Site Doctor away ({files}). Search engines may be treated differently, so this is not a verdict. |
+| `refused` | The server refused Site Doctor's request for the sitemap ({refused}). Search engines may be treated differently, so this is not a verdict. |
 
 Limitations: Up to three sitemap files and five listed URLs are checked; this is a sample, not a crawl.
 
