@@ -14,6 +14,8 @@ import { requireAdmin, sendError } from './security.js';
 
 const DAY = 86_400_000;
 const MAX_RANGE = 400 * DAY;
+/** Probes in one export response. */
+const MAX_EXPORT = 50_000;
 
 const monitorProperties = {
   name: { type: 'string', minLength: 1, maxLength: 120 },
@@ -39,6 +41,16 @@ const idParams = {
   required: ['id'],
 } as const;
 
+/**
+ * An ISO 8601 time or epoch milliseconds. A time without an offset is read as UTC, not as
+ * the server's local time, so a maintenance window means the same on every server.
+ */
+export function parseTime(value: string): number {
+  if (/^\d+$/.test(value)) return Number(value);
+  const local = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(value);
+  return Date.parse(local ? `${value}Z` : value);
+}
+
 /** Accepts ISO times or epoch milliseconds; defaults to the last `days` days. */
 function range(
   query: { from?: string; to?: string },
@@ -47,7 +59,7 @@ function range(
 ): { from: number; to: number } | null {
   const parse = (value: string | undefined, fallback: number) => {
     if (value === undefined) return fallback;
-    const ms = /^\d+$/.test(value) ? Number(value) : Date.parse(value);
+    const ms = parseTime(value);
     return Number.isFinite(ms) ? ms : NaN;
   };
   // Without an explicit end, include probes recorded in this very millisecond.
@@ -82,6 +94,8 @@ export function registerMonitorRoutes(
     now?: () => number;
     /** Announces an incident closed by an edit (the runner sends the webhook). */
     onIncidentClosed?: (monitor: Monitor, incident: Incident) => Promise<void>;
+    /** Ends the monitor's open incident and delivers what is still queued, before deletion. */
+    onMonitorDeleted?: (monitor: Monitor) => Promise<void>;
   },
 ): void {
   const { config, store } = deps;
@@ -174,11 +188,13 @@ export function registerMonitorRoutes(
       if (monitor === null) return sendError(reply, 404, 'not_found', 'No such monitor.');
       const t = now();
       const created = Date.parse(monitor.createdAt);
+      // Like range(): the window ends after this millisecond, so a probe just recorded counts.
+      const end = t + 1;
       const window = (days: number) =>
         summarize(
-          store.rollups(id, t - days * DAY, t),
-          t - days * DAY,
-          t,
+          store.windowRollups(id, end - days * DAY, end),
+          end - days * DAY,
+          end,
           monitor.intervalSeconds,
           created,
         );
@@ -225,9 +241,13 @@ export function registerMonitorRoutes(
     { ...admin, schema: { params: idParams } },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      return store.delete(id)
-        ? reply.code(204).send()
-        : sendError(reply, 404, 'not_found', 'No such monitor.');
+      const monitor = store.get(id);
+      if (monitor === null) return sendError(reply, 404, 'not_found', 'No such monitor.');
+      // Deleting removes queued webhooks with the monitor, so the receiver is told now that
+      // an open incident is over; otherwise it would stay open there forever.
+      await deps.onMonitorDeleted?.(monitor);
+      store.delete(id);
+      return reply.code(204).send();
     },
   );
 
@@ -249,7 +269,7 @@ export function registerMonitorRoutes(
       const rollups = store.rollups(id, span.from, span.to);
       return {
         summary: summarize(
-          rollups,
+          store.windowRollups(id, span.from, span.to),
           span.from,
           span.to,
           monitor.intervalSeconds,
@@ -278,12 +298,17 @@ export function registerMonitorRoutes(
           'invalid_range',
           'from must be before to, and the range at most 400 days.',
         );
-      const probes = store.probes(id, span.from, span.to);
+      const found = store.probes(id, span.from, span.to, MAX_EXPORT + 1);
+      const truncated = found.length > MAX_EXPORT;
+      const probes = truncated ? found.slice(0, MAX_EXPORT) : found;
+      // The oldest probes come first; when there are more, say so instead of silently
+      // dropping the newest. A narrower from/to gets the rest.
+      if (truncated) reply.header('Site-Doctor-Truncated', 'true');
       if (query.format === 'csv') {
         reply.header('Content-Disposition', `attachment; filename="monitor-${id}.csv"`);
         return reply.type('text/csv; charset=utf-8').send(probesCsv(probes));
       }
-      return { probes };
+      return { probes, truncated };
     },
   );
 
@@ -309,8 +334,8 @@ export function registerMonitorRoutes(
       const { id } = request.params as { id: string };
       const body = request.body as { startsAt: string; endsAt: string; note?: string };
       if (store.get(id) === null) return sendError(reply, 404, 'not_found', 'No such monitor.');
-      const starts = Date.parse(body.startsAt);
-      const ends = Date.parse(body.endsAt);
+      const starts = parseTime(body.startsAt);
+      const ends = parseTime(body.endsAt);
       if (
         !Number.isFinite(starts) ||
         !Number.isFinite(ends) ||
@@ -361,7 +386,7 @@ export function registerMonitorRoutes(
         at?: string;
       };
       if (store.get(id) === null) return sendError(reply, 404, 'not_found', 'No such monitor.');
-      const at = body.at === undefined ? now() : Date.parse(body.at);
+      const at = body.at === undefined ? now() : parseTime(body.at);
       if (!Number.isFinite(at))
         return sendError(reply, 400, 'invalid_time', 'at must be an ISO time.');
       return reply.code(201).send(store.addEvent(id, at, body.kind, body.note ?? null));

@@ -224,6 +224,8 @@ export class MonitorStore {
           : JSON.stringify(patch.acceptedStatuses),
         id,
       );
+    const disabled = patch.enabled === false && current.enabled === 1;
+    const enabled = patch.enabled === true && current.enabled === 0;
     if (patch.url !== undefined && patch.url !== current.url) {
       // Another URL is another site: its history must not continue the old state, and an
       // incident open for the old site must not swallow the first outage of the new one.
@@ -233,6 +235,17 @@ export class MonitorStore {
         )
         .run(this.now(), id);
       closedIncident = this.resolveIncident(id, this.now());
+    } else if (disabled) {
+      // Nobody watches the site any more, so an open incident ends here; when the monitor is
+      // enabled again it starts fresh, and its first outage opens a new incident.
+      this.db
+        .prepare(
+          "UPDATE monitors SET state = 'pending', consecutive_down = 0, consecutive_up = 0 WHERE id = ?",
+        )
+        .run(id);
+      closedIncident = this.resolveIncident(id, this.now());
+    } else if (enabled) {
+      this.db.prepare('UPDATE monitors SET next_run_at = ? WHERE id = ?').run(this.now(), id);
     } else if (
       patch.intervalSeconds !== undefined &&
       patch.intervalSeconds !== current.interval_s
@@ -282,8 +295,15 @@ export class MonitorStore {
       // A monitor still probing from its previous turn is left for later, not run twice.
       const free = rows.filter((row) => !skip.has(row.id)).slice(0, limit);
       const claim = this.db.prepare('UPDATE monitors SET next_run_at = ? WHERE id = ?');
-      for (const row of free)
-        claim.run(now + row.interval_s * 1000 + jitterMs(row.interval_s * 1000), row.id);
+      for (const row of free) {
+        const interval = row.interval_s * 1000;
+        // On schedule, the next run is one interval after this one was due, so neither jitter
+        // nor a late tick accumulates (a 60-second monitor runs 60 times an hour). A monitor
+        // that missed its slot (a restart, a long probe) starts over from now, with jitter so
+        // that monitors catching up together spread out again.
+        const onSchedule = row.next_run_at + interval;
+        claim.run(onSchedule > now ? onSchedule : now + interval + jitterMs(interval), row.id);
+      }
       return free.map(toMonitor);
     });
   }
@@ -552,6 +572,63 @@ export class MonitorStore {
       ttfbAvg: r.ttfb_count === 0 ? null : Math.round(r.ttfb_sum / r.ttfb_count),
       ttfbMax: r.ttfb_count === 0 ? null : r.ttfb_max,
     }));
+  }
+
+  /**
+   * Counts for exactly [from, to): whole hours from the rollups, the partial hours at either
+   * end from the raw probes. Where raw probes have already been pruned, the edge hour's
+   * rollup is used whole, which is the best that is left.
+   */
+  windowRollups(monitorId: string, from: number, to: number): Rollup[] {
+    const firstFull = Math.ceil(from / HOUR) * HOUR;
+    const lastFull = Math.floor(to / HOUR) * HOUR;
+    // The whole window lies inside one hour.
+    if (firstFull > lastFull) return [this.partial(monitorId, from, to)];
+    const parts: Rollup[] = [];
+    if (from < firstFull) parts.push(this.partial(monitorId, from, firstFull));
+    if (firstFull < lastFull) parts.push(...this.rollups(monitorId, firstFull, lastFull));
+    if (lastFull < to) parts.push(this.partial(monitorId, lastFull, to));
+    return parts;
+  }
+
+  /** Counts for part of one hour, [from, to). */
+  private partial(monitorId: string, from: number, to: number): Rollup {
+    const hour = Math.floor(from / HOUR) * HOUR;
+    const bucket = this.rollups(monitorId, hour, hour + 1)[0];
+    const kept = this.db
+      .prepare('SELECT COUNT(*) AS n FROM probes WHERE monitor_id = ? AND at >= ? AND at < ?')
+      .get(monitorId, hour, hour + HOUR) as { n: number };
+    const total =
+      bucket === undefined ? 0 : bucket.up + bucket.down + bucket.unknown + bucket.maintenance;
+    if (bucket !== undefined && kept.n < total) return bucket;
+    const row = this.db
+      .prepare(
+        `SELECT
+           SUM(CASE WHEN maintenance = 0 AND outcome = 'up' THEN 1 ELSE 0 END) AS up,
+           SUM(CASE WHEN maintenance = 0 AND outcome = 'down' THEN 1 ELSE 0 END) AS down,
+           SUM(CASE WHEN maintenance = 0 AND outcome = 'unknown' THEN 1 ELSE 0 END) AS unknown,
+           SUM(maintenance) AS maintenance,
+           AVG(CASE WHEN maintenance = 0 AND outcome = 'up' THEN ttfb_ms END) AS ttfb_avg,
+           MAX(CASE WHEN maintenance = 0 AND outcome = 'up' THEN ttfb_ms END) AS ttfb_max
+         FROM probes WHERE monitor_id = ? AND at >= ? AND at < ?`,
+      )
+      .get(monitorId, from, to) as {
+      up: number | null;
+      down: number | null;
+      unknown: number | null;
+      maintenance: number | null;
+      ttfb_avg: number | null;
+      ttfb_max: number | null;
+    };
+    return {
+      hour: new Date(hour).toISOString(),
+      up: row.up ?? 0,
+      down: row.down ?? 0,
+      unknown: row.unknown ?? 0,
+      maintenance: row.maintenance ?? 0,
+      ttfbAvg: row.ttfb_avg === null ? null : Math.round(row.ttfb_avg),
+      ttfbMax: row.ttfb_max,
+    };
   }
 
   /** Deletes raw probes and rollups past their retention. */

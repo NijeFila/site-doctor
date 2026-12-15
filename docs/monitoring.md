@@ -26,8 +26,13 @@ public resolvers (`SITE_DOCTOR_CANARY_RESOLVERS`) for the `com` delegation. If n
 answers, our own connectivity is the likelier cause and the probe is recorded as `unknown`.
 The canary uses DNS rather than fetching a well-known website, so it puts no load on anyone.
 
-Every HTTPS monitor also has its certificate read every six hours. When fewer than 14 days
-are left, a `certificate.expiring` event is sent once for that certificate.
+Every HTTPS monitor also has its certificate read every six hours. When 14 whole days or
+fewer are left, a `certificate.expiring` event is sent once for that certificate.
+
+Probes keep a steady rhythm: each run is scheduled one interval after the previous one was
+due, so a 60-second monitor makes 60 probes an hour. A monitor that missed its turn (after a
+restart, or a probe that ran long) starts again from that moment, with a small random delay
+so that monitors catching up together do not all probe at once.
 
 ## Accepted statuses
 
@@ -61,6 +66,11 @@ is resolved (with an `incident.resolved` event naming the old URL), so the new s
 outage is reported. A probe that was running for the old URL when the change was made is
 discarded.
 
+Disabling a monitor also resolves its open incident and resets its state, because nobody is
+watching the site any more; when it is enabled again, its first outage opens a new incident.
+Deleting a monitor resolves the open incident first and gives the monitor's queued webhooks
+one immediate attempt, so a receiver is not left with an incident that never ends.
+
 ## Maintenance windows
 
 Probes keep running during a maintenance window and are recorded, but a failure during the
@@ -83,7 +93,9 @@ coverage; the UI shows both, so the first number is not read without the second.
 are no judged probes, availability is shown as "no data", not as 0 % or 100 %.
 
 Raw probes are kept for 30 days and hourly aggregates for 400 days by default. Summaries for
-24 hours, 7 and 30 days are computed from the aggregates.
+24 hours, 7 and 30 days cover exactly that period: whole hours come from the aggregates and the
+partial hours at either end from the raw probes. Once raw probes have been deleted, a partial
+hour at the edge is counted whole.
 
 ## Deployment events
 

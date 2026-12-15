@@ -91,6 +91,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
       now,
       onIncidentClosed: (monitor, incident) =>
         runner?.incidentClosedByEdit(monitor, incident) ?? Promise.resolve(),
+      onMonitorDeleted: (monitor) => runner?.monitorDeleted(monitor) ?? Promise.resolve(),
     });
     runner = new MonitorRunner({
       store,
@@ -150,7 +151,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   pruneTimer.unref();
   app.addHook('onClose', async () => {
     clearInterval(pruneTimer);
-    runner?.stop();
+    await runner?.stop();
   });
 
   return { app, runner, reports };

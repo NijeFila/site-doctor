@@ -26,6 +26,14 @@ export interface RunnerOptions {
 }
 
 const DAY = 86_400_000;
+
+interface DeliveryRow {
+  id: string;
+  monitor_id: string;
+  event: string;
+  payload: string;
+  attempts: number;
+}
 const CERT_CHECK_EVERY = 6 * 3_600_000;
 const PROBE_DEADLINE_MS = 30_000;
 const CERT_WARN_DAYS = 14;
@@ -59,6 +67,8 @@ export class MonitorRunner {
   private readonly running = new Set<string>();
   private delivering = false;
   private lastPrune = 0;
+  /** Rounds in progress; stop() waits for them so the database is not closed under them. */
+  private readonly rounds = new Set<Promise<void>>();
   private canaryCache: { at: number; healthy: boolean } | null = null;
 
   constructor(private readonly options: RunnerOptions) {
@@ -67,24 +77,40 @@ export class MonitorRunner {
   }
 
   start(intervalMs = 5000): void {
+    // tick() never rejects, so nothing escapes as an unhandled rejection.
     this.timer = setInterval(() => void this.tick(), intervalMs);
     this.timer.unref();
     void this.tick();
   }
 
-  stop(): void {
+  /** Stops scheduling and waits until the rounds already running have finished. */
+  async stop(): Promise<void> {
     clearInterval(this.timer);
     this.controller.abort();
+    await Promise.allSettled([...this.rounds]);
   }
 
   /**
    * One scheduling round: starts every due monitor that is not already running, up to the
    * concurrency limit, and sends due webhooks. Rounds do not wait for each other, so one slow
    * site or webhook receiver cannot hold up the rest. The returned promise settles when the
-   * work started by this round is done (tests await it; the timer does not).
+   * work started by this round is done (tests await it; the timer does not). It never
+   * rejects: a failed round (a busy or full database) is logged and the next one tries again.
    */
   async tick(): Promise<void> {
     if (this.controller.signal.aborted) return;
+    const round = this.round().catch((error: unknown) => {
+      this.log('monitoring round failed', { error: String(error) });
+    });
+    this.rounds.add(round);
+    try {
+      await round;
+    } finally {
+      this.rounds.delete(round);
+    }
+  }
+
+  private async round(): Promise<void> {
     const jitter =
       this.options.jitter ??
       ((interval: number) => Math.floor(Math.random() * Math.min(interval * 0.1, 10_000)));
@@ -101,6 +127,7 @@ export class MonitorRunner {
       }
     });
     await Promise.all(runs);
+    if (this.controller.signal.aborted) return;
     await this.deliverPending();
     if (this.now() - this.lastPrune > 3_600_000) this.prune();
   }
@@ -213,9 +240,25 @@ export class MonitorRunner {
     }
   }
 
-  /** An incident closed because the monitor's URL was changed. */
+  /** An incident closed because the monitor's URL was changed or the monitor disabled. */
   async incidentClosedByEdit(monitor: Monitor, incident: Incident): Promise<void> {
     await this.emit('incident.resolved', monitor, this.now(), { incident });
+  }
+
+  /**
+   * Before a monitor is deleted: its open incident ends, and its queued webhooks (which go
+   * with the monitor) get one immediate attempt each, in order, stopping at the first
+   * failure so a later event never arrives without an earlier one.
+   */
+  async monitorDeleted(monitor: Monitor): Promise<void> {
+    const incident = this.options.store.resolveIncident(monitor.id, this.now());
+    if (incident !== null) await this.emit('incident.resolved', monitor, this.now(), { incident });
+    const queued = this.options.store.db
+      .prepare(
+        'SELECT id, monitor_id, event, payload, attempts FROM deliveries WHERE monitor_id = ? AND delivered_at IS NULL AND next_attempt_at IS NOT NULL ORDER BY created_at, rowid',
+      )
+      .all(monitor.id) as unknown as DeliveryRow[];
+    for (const row of queued) if (!(await this.deliver(row))) break;
   }
 
   private async emit(
@@ -263,52 +306,64 @@ export class MonitorRunner {
     }
   }
 
+  /**
+   * Due deliveries, oldest first. Only the earliest undelivered event of each monitor is
+   * eligible, so an "incident.resolved" never overtakes the "incident.opened" still being
+   * retried. Different monitors are delivered in parallel: one slow receiver does not hold
+   * back the others.
+   */
   private async deliverDue(): Promise<void> {
-    const now = this.now();
     const rows = this.options.store.db
       .prepare(
-        'SELECT id, monitor_id, event, payload, attempts FROM deliveries WHERE delivered_at IS NULL AND next_attempt_at IS NOT NULL AND next_attempt_at <= ? ORDER BY created_at LIMIT 20',
+        `SELECT d.id, d.monitor_id, d.event, d.payload, d.attempts FROM deliveries d
+         WHERE d.delivered_at IS NULL AND d.next_attempt_at IS NOT NULL AND d.next_attempt_at <= ?
+           AND NOT EXISTS (
+             SELECT 1 FROM deliveries e
+             WHERE e.monitor_id = d.monitor_id AND e.delivered_at IS NULL
+               AND e.next_attempt_at IS NOT NULL
+               AND (e.created_at < d.created_at OR (e.created_at = d.created_at AND e.rowid < d.rowid))
+           )
+         ORDER BY d.created_at, d.rowid LIMIT 20`,
       )
-      .all(now) as {
-      id: string;
-      monitor_id: string;
-      event: string;
-      payload: string;
-      attempts: number;
-    }[];
-    for (const row of rows) {
-      const hook = this.options.store.webhook(row.monitor_id);
-      const update = this.options.store.db.prepare(
-        'UPDATE deliveries SET attempts = ?, next_attempt_at = ?, delivered_at = ?, last_error = ? WHERE id = ?',
+      .all(this.now()) as unknown as DeliveryRow[];
+    await Promise.all(rows.map((row) => this.deliver(row)));
+  }
+
+  /** One attempt at one delivery. Returns whether it was delivered. */
+  private async deliver(row: DeliveryRow): Promise<boolean> {
+    const hook = this.options.store.webhook(row.monitor_id);
+    const update = this.options.store.db.prepare(
+      'UPDATE deliveries SET attempts = ?, next_attempt_at = ?, delivered_at = ?, last_error = ? WHERE id = ?',
+    );
+    if (hook === null) {
+      update.run(row.attempts, null, null, 'webhook removed', row.id);
+      return false;
+    }
+    try {
+      await this.options.sendWebhook({
+        url: hook.url,
+        secret: hook.secret,
+        event: row.event,
+        body: row.payload,
+      });
+      update.run(row.attempts + 1, null, this.now(), null, row.id);
+      return true;
+    } catch (error) {
+      const delay = WEBHOOK_BACKOFF_MS[row.attempts];
+      const message = error instanceof Error ? error.message : String(error);
+      update.run(
+        row.attempts + 1,
+        delay === undefined ? null : this.now() + delay,
+        null,
+        message,
+        row.id,
       );
-      if (hook === null) {
-        update.run(row.attempts, null, null, 'webhook removed', row.id);
-        continue;
-      }
-      try {
-        await this.options.sendWebhook({
-          url: hook.url,
-          secret: hook.secret,
-          event: row.event,
-          body: row.payload,
-        });
-        update.run(row.attempts + 1, null, this.now(), null, row.id);
-      } catch (error) {
-        const delay = WEBHOOK_BACKOFF_MS[row.attempts];
-        const message = error instanceof Error ? error.message : String(error);
-        update.run(
-          row.attempts + 1,
-          delay === undefined ? null : this.now() + delay,
-          null,
-          message,
-          row.id,
-        );
-        this.log('webhook delivery failed', {
-          monitor: row.monitor_id,
-          event: row.event,
-          error: message,
-        });
-      }
+      this.log('webhook delivery failed', {
+        monitor: row.monitor_id,
+        event: row.event,
+        error: message,
+      });
+      return false;
     }
   }
 

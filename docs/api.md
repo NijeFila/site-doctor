@@ -56,7 +56,10 @@ connection cancels the scan.
 
 Errors before the stream starts: `400` with a target error code (`empty`, `invalid`,
 `unsupported_scheme`, `credentials`, `ip_literal`, `not_public_domain`, `port`) or
-`unknown_checks`; `429` `rate_limited` or `target_rate_limited`; `503` `busy`.
+`unknown_checks`; `401` `unauthorized` when scans require the admin token; `429`
+`rate_limited` or `target_rate_limited`; `503` `busy`; `499` `cancelled` when the client
+leaves while waiting for a free slot. A refused request does not count against the rate
+limits, and neither does a scan that never started.
 
 ### `GET /api/reports/:id?lang=sr&format=json|markdown|html`
 
@@ -91,18 +94,21 @@ Returns a comparison. Makes no network requests. Body limit 8 MiB. `intended` va
 
 Available when monitoring is enabled.
 
-| Method and path                                   | Purpose                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/monitors`                               | List monitors with their current state.                                                                                                                                                                                                                                                              |
-| `POST /api/monitors`                              | Create: `name`, `url`, `intervalSeconds`, optional `failThreshold` (default 2), `recoverThreshold` (2), `enabled`, `webhookUrl`, `acceptedStatuses` (default `[]`). Returns `{monitor, webhookSecret}`; the secret is shown only here.                                                               |
-| `GET /api/monitors/:id`                           | Monitor, open incident, and availability summaries for 24 hours, 7 and 30 days.                                                                                                                                                                                                                      |
-| `PATCH /api/monitors/:id`                         | Change any of the create fields. A new webhook URL gets a new secret, returned once. Changing the URL resets the state and resolves an open incident (an `incident.resolved` event is sent with the old URL). Changing `acceptedStatuses` does not reset anything: the next probes use the new list. |
-| `DELETE /api/monitors/:id`                        | Delete with all history.                                                                                                                                                                                                                                                                             |
-| `GET /api/monitors/:id/history?from&to`           | Hourly rollups, incidents, maintenance windows and events in a range (default last 7 days, at most 400). Times are ISO 8601 or epoch milliseconds.                                                                                                                                                   |
-| `GET /api/monitors/:id/export?format=csv&from&to` | Individual probes as CSV or JSON.                                                                                                                                                                                                                                                                    |
-| `POST /api/monitors/:id/maintenance`              | `{startsAt, endsAt, note}`; at most 31 days.                                                                                                                                                                                                                                                         |
-| `DELETE /api/monitors/:id/maintenance/:windowId`  | Remove a window.                                                                                                                                                                                                                                                                                     |
-| `POST /api/monitors/:id/events`                   | `{kind: "deployment"                                                                                                                                                                                                                                                                                 | "dns-change" | "note", note, at}`; shown on the timeline. |
+| Method and path                                   | Purpose                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/monitors`                               | List monitors with their current state.                                                                                                                                                                                                                                                                                                                      |
+| `POST /api/monitors`                              | Create: `name`, `url`, `intervalSeconds`, optional `failThreshold` (default 2), `recoverThreshold` (2), `enabled`, `webhookUrl`, `acceptedStatuses` (default `[]`). Returns `{monitor, webhookSecret}`; the secret is shown only here.                                                                                                                       |
+| `GET /api/monitors/:id`                           | Monitor, open incident, and availability summaries for 24 hours, 7 and 30 days.                                                                                                                                                                                                                                                                              |
+| `PATCH /api/monitors/:id`                         | Change any of the create fields. A new webhook URL gets a new secret, returned once. Changing the URL, or setting `enabled` to `false`, resets the state and resolves an open incident (an `incident.resolved` event is sent, naming the old URL after a URL change). Changing `acceptedStatuses` does not reset anything: the next probes use the new list. |
+| `DELETE /api/monitors/:id`                        | Delete with all history. An open incident is resolved first, and the monitor's queued webhooks, including that `incident.resolved`, get one immediate attempt each.                                                                                                                                                                                          |
+| `GET /api/monitors/:id/history?from&to`           | Hourly rollups, incidents, maintenance windows and events in a range (default last 7 days, at most 400), and a summary for exactly that range.                                                                                                                                                                                                               |
+| `GET /api/monitors/:id/export?format=csv&from&to` | Individual probes as CSV or JSON, oldest first, at most 50,000 per request. When there are more, the response has the header `Site-Doctor-Truncated: true` (and `truncated: true` in JSON); ask again with a later `from`.                                                                                                                                   |
+| `POST /api/monitors/:id/maintenance`              | `{startsAt, endsAt, note}`; at most 31 days.                                                                                                                                                                                                                                                                                                                 |
+| `DELETE /api/monitors/:id/maintenance/:windowId`  | Remove a window.                                                                                                                                                                                                                                                                                                                                             |
+| `POST /api/monitors/:id/events`                   | `{kind: "deployment" \| "dns-change" \| "note", note, at}`; shown on the timeline.                                                                                                                                                                                                                                                                           |
+
+Times (`from`, `to`, `startsAt`, `endsAt`, `at`) are ISO 8601 or epoch milliseconds. An ISO
+time without an offset, such as `2026-12-20T02:00`, is read as UTC.
 
 `acceptedStatuses` is an array of up to 10 distinct integers from 400 to 499. When the final
 response of a probe has one of these statuses, the probe counts as up: it is recorded with the
@@ -114,8 +120,8 @@ refused with `400`.
 
 ### Webhooks
 
-On `incident.opened`, `incident.resolved` and `certificate.expiring` (14 days or less, once
-per certificate), the server sends:
+On `incident.opened`, `incident.resolved` and `certificate.expiring` (when 14 whole days or
+fewer are left, once per certificate), the server sends:
 
 ```http
 POST <webhookUrl>
@@ -130,4 +136,6 @@ X-Site-Doctor-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>" with th
 
 Verify the signature and reject timestamps older than a few minutes. A `2xx` answer counts
 as delivered. Failed deliveries are retried after 1, 5, 30 and 120 minutes, then dropped.
-Redirects are not followed.
+Redirects are not followed. The events of one monitor arrive in the order they happened: a
+later event waits while an earlier one is still being retried. Monitors do not wait for each
+other.
