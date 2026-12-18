@@ -106,6 +106,10 @@ describe('DMARC aggregate reports', () => {
         { name: 'bomb.zip', data: zipBomb },
         { name: 'rss.xml', data: encode('<rss><channel/></rss>') },
         { name: 'junk.bin', data: encode('\u0000\u0001 not xml') },
+        {
+          name: 'nested.xml',
+          data: encode(`<feedback>${'<x>'.repeat(5_000)}${'</x>'.repeat(5_000)}</feedback>`),
+        },
         { name: 'good.xml', data: encode(report('ok', ownServer)) },
       ],
       {
@@ -122,6 +126,7 @@ describe('DMARC aggregate reports', () => {
       ['bomb.zip', 'too-large'],
       ['rss.xml', 'not-dmarc'],
       ['junk.bin', 'xml-rejected'],
+      ['nested.xml', 'xml-rejected'],
       ['good.xml', null],
     ]);
     expect(analysis.totals.messages).toBe(90);

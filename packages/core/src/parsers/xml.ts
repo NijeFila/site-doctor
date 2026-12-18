@@ -40,7 +40,13 @@ export function parseUntrustedXml(
     trimValues: true,
     isArray: (name) => arrays.has(name),
   });
-  const parsed: unknown = parser.parse(text);
+  let parsed: unknown;
+  try {
+    parsed = parser.parse(text);
+  } catch (error) {
+    // The validator accepts some documents the parser then refuses, such as deep nesting.
+    throw new XmlRejectedError(error instanceof Error ? error.message : String(error));
+  }
   if (typeof parsed !== 'object' || parsed === null)
     throw new XmlRejectedError('Empty XML document');
   return parsed as Record<string, unknown>;
