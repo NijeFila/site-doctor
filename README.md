@@ -87,9 +87,9 @@ Every report command takes `--format text|json|markdown|html` and `--lang en|sr`
 comparison, `2` usage error, `3` the scan could not finish or a file could not be read. That
 makes `site-doctor check` usable as a CI gate.
 
-Before a DNS change you can test the new server with
-`--connect-to example.com=203.0.113.10`: requests for that hostname go to the given address,
-which still has to be public. This option exists only in the CLI.
+Before a DNS change you can test the new server with `--connect-to example.com=<ip>`:
+requests for that hostname go to that address instead of the one in DNS. The address still
+has to be public, and the option exists only in the CLI.
 
 ## Safety
 
