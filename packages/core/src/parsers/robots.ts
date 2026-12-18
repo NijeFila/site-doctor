@@ -112,22 +112,32 @@ function productToken(agent: string): string {
   return /^[a-z_-]+|\*/.exec(agent)?.[0] ?? agent;
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /** Percent-encodes characters that URLs never carry raw, so patterns and paths compare alike. */
 function normalizePattern(pattern: string): string {
   return pattern.replace(/[^\x21-\x7e]/gu, (ch) => encodeURIComponent(ch));
 }
 
+/**
+ * Patterns have only `*` and a final `$`, so they are matched segment by segment in linear
+ * time. A regular expression built from a pattern full of wildcards can backtrack for hours,
+ * and robots.txt is written by the site being checked.
+ */
 export function patternMatches(pattern: string, path: string): boolean {
   const anchored = pattern.endsWith('$');
   const body = normalizePattern(anchored ? pattern.slice(0, -1) : pattern);
-  const regex = new RegExp(
-    `^${body.split('*').map(escapeRegExp).join('.*')}${anchored ? '$' : ''}`,
-  );
-  return regex.test(path);
+  const [head = '', ...rest] = body.split('*');
+  if (!path.startsWith(head)) return false;
+  const tail = rest.pop();
+  if (tail === undefined) return !anchored || path.length === head.length;
+  let position = head.length;
+  for (const segment of rest) {
+    const found = path.indexOf(segment, position);
+    if (found === -1) return false;
+    position = found + segment.length;
+  }
+  return anchored
+    ? path.length - tail.length >= position && path.endsWith(tail)
+    : path.includes(tail, position);
 }
 
 /**

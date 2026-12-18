@@ -52,6 +52,37 @@ describe('robots.txt (RFC 9309)', () => {
     expect(patternMatches('/fish', '/Fish')).toBe(false);
   });
 
+  it.each([
+    ['*', '/anything', true],
+    ['/', '/', true],
+    ['/$', '/', true],
+    ['/$', '/a', false],
+    ['/fish', '/fishheads/yummy.html', true],
+    ['/fish', '/catfish', false],
+    ['/fish/', '/fish', false],
+    ['/*.php', '/folder/filename.php5', true],
+    ['/*.php', '/filename.php?parameters', true],
+    ['/*.php', '/windows.PHP', false],
+    ['/*.php$', '/folder/filename.php', true],
+    ['/*.php$', '/filename.php5', false],
+    ['/fish*.php', '/fishheads/catfish.php?parameters', true],
+    ['/fish*.php', '/Fish.PHP', false],
+    ['/a*ab', '/aab', true],
+    ['/a*a$', '/a', false],
+    ['/a*b*$', '/axbyz', true],
+    ['/a**b', '/ab', true],
+    ['/a*b$', '/axbxb', true],
+    ['/a*b$', '/axbx', false],
+  ])('matches %s against %s as %s', (pattern, path, expected) => {
+    expect(patternMatches(pattern, path)).toBe(expected);
+  });
+
+  it('matches patterns full of wildcards in linear time', () => {
+    const started = performance.now();
+    expect(patternMatches(`/${'*a'.repeat(14)}b`, `/${'a'.repeat(30)}`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+
   it('ignores empty disallow and always allows /robots.txt', () => {
     const open = parseRobots('User-agent: *\nDisallow:');
     expect(evaluateRobots(open, 'x', '/anything').allowed).toBe(true);
