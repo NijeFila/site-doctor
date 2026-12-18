@@ -40,7 +40,17 @@ never as a problem with your site.
 
 ## Quick start
 
-Requirements: Node.js 22.13 or later and pnpm 9.
+Requirements: Node.js 22.13 or later.
+
+From npm:
+
+```sh
+npm install --global @site-doctor/cli
+site-doctor check example.com
+site-doctor check example.com --email --selector google --lang sr
+```
+
+From a checkout (also needs pnpm 9):
 
 ```sh
 git clone https://github.com/NijeFila/site-doctor.git
@@ -63,13 +73,11 @@ docker build -t site-doctor .
 docker run -p 8080:8080 -v site-doctor-data:/data site-doctor
 ```
 
-The packages are not on npm yet. Each [GitHub release](https://github.com/NijeFila/site-doctor/releases)
-has npm tarballs and a `SHA256SUMS` file; to install the CLI from them:
-
-```sh
-npm install --global ./site-doctor-core-1.3.0.tgz ./site-doctor-node-1.3.0.tgz ./site-doctor-cli-1.3.0.tgz
-site-doctor check example.com
-```
+The self-hosted server is the `@site-doctor/server` package; see [docs/deployment.md](docs/deployment.md).
+Each [GitHub release](https://github.com/NijeFila/site-doctor/releases) also carries the four
+packages as tarballs with a `SHA256SUMS` file. From 1.3.0 on, the npm packages are published by a
+GitHub workflow with npm provenance: on npm, the page of each version links to the commit and the
+workflow run that built it.
 
 ## Command line
 

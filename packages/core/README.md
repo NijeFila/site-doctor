@@ -5,6 +5,10 @@ snapshot and comparison formats, and renderers for text, Markdown and HTML. It h
 access of its own and no Node-specific code, so it runs in Node, browsers and workers. Network
 requests go through a `NetworkAdapter`; use `@site-doctor/node` in Node.
 
+```sh
+npm install @site-doctor/core @site-doctor/node
+```
+
 ```ts
 import { builtinRegistry, runScan, formatReportText } from '@site-doctor/core';
 import { createNodeAdapter } from '@site-doctor/node';

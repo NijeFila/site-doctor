@@ -3,6 +3,8 @@
 The `site-doctor` command.
 
 ```sh
+npm install --global @site-doctor/cli
+
 site-doctor check example.com
 site-doctor check example.com --email --selector google
 site-doctor snapshot example.com --label "before move" --output before.json

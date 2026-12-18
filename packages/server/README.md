@@ -4,6 +4,7 @@ Self-hosted Site Doctor: the HTTP API, the web interface (included in `public/`)
 links and scheduled monitoring with incidents and webhooks. State is a single SQLite file.
 
 ```sh
+npm install --global @site-doctor/server
 SITE_DOCTOR_ADMIN_TOKEN="$(openssl rand -hex 32)" site-doctor-server
 ```
 

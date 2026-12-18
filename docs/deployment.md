@@ -8,7 +8,14 @@ From a checkout, after `pnpm install && pnpm build`:
 SITE_DOCTOR_STATIC_DIR=packages/web/dist node packages/server/bin/site-doctor-server.js
 ```
 
-From the release tarball of `@site-doctor/server` (it contains the web UI in `public/`):
+From npm (the `@site-doctor/server` package contains the web UI in `public/`):
+
+```sh
+npm install @site-doctor/server
+npx site-doctor-server
+```
+
+The same packages are attached to each GitHub release as tarballs, with `SHA256SUMS`:
 
 ```sh
 npm install ./site-doctor-server-1.3.0.tgz ./site-doctor-node-1.3.0.tgz ./site-doctor-core-1.3.0.tgz

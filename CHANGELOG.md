@@ -4,6 +4,12 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 report, snapshot and comparison formats have their own schema versions
 ([docs/report-format.md](docs/report-format.md)).
 
+## Unreleased
+
+- The packages are on npm: `@site-doctor/core`, `@site-doctor/node`, `@site-doctor/cli` and
+  `@site-doctor/server`. A release tag publishes them from GitHub Actions with npm provenance
+  (`.github/workflows/npm-publish.yml`); no npm token is stored.
+
 ## 1.3.0 – 2026-12-18
 
 Fixes for pages, robots.txt files and email headers built to slow Site Doctor down, found by

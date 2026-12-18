@@ -1,0 +1,71 @@
+name: Publish to npm
+
+# Publishes @site-doctor/core, node, cli and server to npm when a release tag (v1.2.3) is pushed.
+# The tarballs come from scripts/release.mjs, the same script that builds the release files. It
+# uses npm trusted publishing: no npm token is stored anywhere, npm accepts the upload only from
+# this workflow in this repository, and every version gets a signed provenance statement. To
+# publish a release tag that already exists, run this workflow by hand with that tag. Versions
+# already on npm are skipped, so running it twice does no harm.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, for example v1.3.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # lets npm verify this workflow; also signs the provenance
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: The tag is a release tag
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag: $TAG"; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - name: The version matches the tag
+        run: |
+          version=$(node -p "require('./packages/core/package.json').version")
+          test "v$version" = "$TAG" || { echo "packages/core is $version, the tag is $TAG"; exit 1; }
+      # Also checks that every package carries the same version.
+      - run: node scripts/release.mjs --out release
+      - name: The packed packages install and run
+        run: |
+          mkdir "$RUNNER_TEMP/smoke" && cd "$RUNNER_TEMP/smoke"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/release/*.tgz
+          test "$(./node_modules/.bin/site-doctor --version)" = "${TAG#v}"
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install --global npm@11.21.3
+      - name: Publish
+        run: |
+          version="${TAG#v}"
+          # Dependencies first: node needs core; cli and server need both.
+          for name in core node cli server; do
+            if [ -n "$(npm view "@site-doctor/$name@$version" version 2> /dev/null)" ]; then
+              echo "@site-doctor/$name@$version is already on npm."
+              continue
+            fi
+            npm publish "./release/site-doctor-$name-$version.tgz" --access public
+          done

@@ -3,6 +3,10 @@
 The production `NetworkAdapter` for Site Doctor. Every HTTP request, TLS handshake and DNS
 query the engine makes goes through it, so it is where the destination rules are enforced.
 
+```sh
+npm install @site-doctor/core @site-doctor/node
+```
+
 ```ts
 import { builtinRegistry, runScan } from '@site-doctor/core';
 import { createNodeAdapter } from '@site-doctor/node';
