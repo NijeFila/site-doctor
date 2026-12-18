@@ -67,7 +67,7 @@ The packages are not on npm yet. Each [GitHub release](https://github.com/NijeFi
 has npm tarballs and a `SHA256SUMS` file; to install the CLI from them:
 
 ```sh
-npm install --global ./site-doctor-core-1.2.0.tgz ./site-doctor-node-1.2.0.tgz ./site-doctor-cli-1.2.0.tgz
+npm install --global ./site-doctor-core-1.3.0.tgz ./site-doctor-node-1.3.0.tgz ./site-doctor-cli-1.3.0.tgz
 site-doctor check example.com
 ```
 

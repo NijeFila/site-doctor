@@ -4,6 +4,44 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 report, snapshot and comparison formats have their own schema versions
 ([docs/report-format.md](docs/report-format.md)).
 
+## 1.3.0 – 2026-12-18
+
+Fixes for pages, robots.txt files and email headers built to slow Site Doctor down, found by
+feeding the parsers hostile input, and a firmer time limit for each check.
+
+Security
+
+- A robots.txt rule with many wildcards could keep a scan busy for hours, and a public server
+  with it. Rules are now matched in linear time.
+- A page nested very deeply turned every check that reads it into an internal error, and
+  deeply nested headings or tags took quadratic time. Pages of any depth are now read in
+  linear time.
+- An hreflang address or a `Link` header made for the purpose took quadratic time to read.
+- A crafted `Received` date or display name could freeze the browser tab or the CLI for
+  minutes during header analysis.
+
+Website checks
+
+- Structured data nested very deeply is read instead of being reported as invalid JSON.
+
+Email tools
+
+- A DMARC report nested too deeply is listed as rejected XML instead of unreadable.
+
+Library
+
+- A check that runs out of time starts no new work: its requests come back `aborted` without
+  being sent, and `ctx.memo` rejects keys that have no value yet. Work it shares with other
+  checks still finishes. In a check, `ctx.signal` also aborts at the check's time limit.
+  `ScanContext.forCheck` creates the context a check runs with.
+- A scan abandoned right after its `started` event clears its timer and its listener on the
+  caller's abort signal.
+- HTTP requests with different timeouts are no longer answered from the same memo entry.
+
+Documentation
+
+- The deployment guide says to run one server per data directory.
+
 ## 1.2.0 – 2026-12-15
 
 Fewer false alarms, found by checking real websites, and several fixes to monitoring.

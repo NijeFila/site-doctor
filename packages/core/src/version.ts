@@ -1,2 +1,2 @@
 /** Must match every package.json version; scripts/release.mjs refuses to build otherwise. */
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
