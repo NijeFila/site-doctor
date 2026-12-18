@@ -2,6 +2,7 @@ import { parse, type DefaultTreeAdapterMap } from 'parse5';
 
 type Node = DefaultTreeAdapterMap['node'];
 type Element = DefaultTreeAdapterMap['element'];
+type TextNode = DefaultTreeAdapterMap['textNode'];
 
 /**
  * What Site Doctor reads from server-rendered HTML. The page is parsed with a spec-compliant
@@ -74,27 +75,37 @@ const PASSIVE: Record<string, string[]> = {
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
+/**
+ * Headings may not contain headings, but broken markup can nest them thousands deep, and
+ * reading the text of every level would take quadratic time. Deeper headings get no text.
+ */
+const MAX_HEADING_NESTING = 8;
+
 function attr(element: Element, name: string): string | null {
   return element.attrs.find((a) => a.name === name)?.value ?? null;
 }
 
 function textOf(node: Node): string {
-  if (node.nodeName === '#text') return (node as DefaultTreeAdapterMap['textNode']).value;
-  if (!('childNodes' in node)) return '';
-  return node.childNodes.map(textOf).join('');
+  const parts: string[] = [];
+  const pending = [node];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    if (next.nodeName === '#text') parts.push((next as TextNode).value);
+    else if ('childNodes' in next)
+      for (let i = next.childNodes.length - 1; i >= 0; i -= 1) pending.push(next.childNodes[i]!);
+  }
+  return parts.join('');
 }
 
 function collapse(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
 
-function isInsideHead(element: Element): boolean {
-  let parent = element.parentNode;
-  while (parent !== null && parent !== undefined) {
-    if (parent.nodeName === 'head') return true;
-    parent = 'parentNode' in parent ? parent.parentNode : null;
-  }
-  return false;
+/** A node still to be read, with what its ancestors say about it. */
+interface Visit {
+  node: Node;
+  skipText: boolean;
+  inHead: boolean;
+  headings: number;
 }
 
 export function parseHtml(html: string): PageDocument {
@@ -117,20 +128,28 @@ export function parseHtml(html: string): PageDocument {
   };
   const textParts: string[] = [];
 
-  const visit = (node: Node, skipText: boolean): void => {
+  // An explicit stack rather than recursion: nesting depth is up to the page, not to us.
+  const pending: Visit[] = [{ node: document, skipText: false, inHead: false, headings: 0 }];
+  const enqueue = (children: Node[], from: Omit<Visit, 'node'>): void => {
+    for (let i = children.length - 1; i >= 0; i -= 1) pending.push({ ...from, node: children[i]! });
+  };
+
+  for (let visit = pending.pop(); visit !== undefined; visit = pending.pop()) {
+    const { node, skipText, inHead, headings } = visit;
     if (node.nodeName === '#text') {
-      if (!skipText) textParts.push((node as DefaultTreeAdapterMap['textNode']).value);
-      return;
+      if (!skipText) textParts.push((node as TextNode).value);
+      continue;
     }
     if (!('tagName' in node)) {
-      if ('childNodes' in node) for (const child of node.childNodes) visit(child, skipText);
-      return;
+      if ('childNodes' in node) enqueue(node.childNodes, visit);
+      continue;
     }
     const element = node as Element;
     const tag = element.tagName;
     // Inline SVG and MathML have elements with HTML names (<title>, <script>, <a>) that are
     // not part of the document: an SVG <title> is an image caption, not a page title.
     const foreign = element.namespaceURI !== HTML_NAMESPACE;
+    let heading = false;
 
     switch (foreign ? '' : tag) {
       case 'html':
@@ -150,7 +169,7 @@ export function parseHtml(html: string): PageDocument {
             property: attr(element, 'property')?.toLowerCase() ?? null,
             httpEquiv: attr(element, 'http-equiv')?.toLowerCase() ?? null,
             content,
-            inHead: isInsideHead(element),
+            inHead,
           });
         }
         break;
@@ -159,12 +178,7 @@ export function parseHtml(html: string): PageDocument {
         const href = attr(element, 'href');
         const rel = (attr(element, 'rel') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
         if (href !== null) {
-          result.links.push({
-            rel,
-            href,
-            hreflang: attr(element, 'hreflang'),
-            inHead: isInsideHead(element),
-          });
+          result.links.push({ rel, href, hreflang: attr(element, 'hreflang'), inHead });
           if (rel.includes('stylesheet'))
             result.resources.push({ tag, attribute: 'href', url: href, kind: 'active' });
         }
@@ -176,7 +190,11 @@ export function parseHtml(html: string): PageDocument {
       case 'h4':
       case 'h5':
       case 'h6':
-        result.headings.push({ level: Number(tag.slice(1)), text: collapse(textOf(element)) });
+        heading = true;
+        result.headings.push({
+          level: Number(tag.slice(1)),
+          text: headings < MAX_HEADING_NESTING ? collapse(textOf(element)) : '',
+        });
         break;
       case 'script': {
         result.scriptCount += 1;
@@ -208,17 +226,20 @@ export function parseHtml(html: string): PageDocument {
     }
 
     // Template contents are inert: nothing in them is shown, loaded or read as metadata until
-    // a script clones them. Declarative shadow roots are the exception; browsers render those.
+    // a script clones them. Declarative shadow roots are the exception; browsers render those,
+    // as a tree of their own outside <head>.
     if (tag === 'template' && !foreign) {
       const template = element as DefaultTreeAdapterMap['template'];
-      if (attr(element, 'shadowrootmode') === null) return;
-      for (const child of template.content.childNodes) visit(child, skipText);
-      return;
+      if (attr(element, 'shadowrootmode') !== null)
+        enqueue(template.content.childNodes, { skipText, inHead: false, headings });
+      continue;
     }
-    for (const child of element.childNodes) visit(child, skipText || SKIP_TEXT.has(tag));
-  };
-
-  visit(document, false);
+    enqueue(element.childNodes, {
+      skipText: skipText || SKIP_TEXT.has(tag),
+      inHead: inHead || tag === 'head',
+      headings: heading ? headings + 1 : headings,
+    });
+  }
 
   const text = collapse(textParts.join(' '));
   result.text = {

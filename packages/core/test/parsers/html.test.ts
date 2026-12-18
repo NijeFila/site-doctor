@@ -34,4 +34,23 @@ describe('parseHtml', () => {
     expect(doc.titles).toEqual(['Late']);
     expect(doc.metas[0]).toMatchObject({ name: 'description', inHead: false });
   });
+
+  it('reads deeply nested markup without running out of stack', () => {
+    const doc = parseHtml(
+      `<title>T</title>${'<div>'.repeat(100_000)}<meta name="robots" content="noindex"><h1>Deep</h1>`,
+    );
+    expect(doc.titles).toEqual(['T']);
+    expect(doc.metas).toMatchObject([{ name: 'robots', inHead: false }]);
+    expect(doc.headings).toEqual([{ level: 1, text: 'Deep' }]);
+  });
+
+  it('reads pathological nesting in linear time', () => {
+    const started = performance.now();
+    const nestedHeadings = parseHtml('<h1><b>x'.repeat(50_000));
+    const nestedLinks = parseHtml('<div><link rel="stylesheet" href="a.css">'.repeat(50_000));
+    expect(nestedHeadings.headings).toHaveLength(50_000);
+    expect(nestedHeadings.headings[0]?.text).toHaveLength(50_000);
+    expect(nestedLinks.links).toHaveLength(50_000);
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
 });
