@@ -146,6 +146,30 @@ describe('canonical and head parsing', () => {
   });
 });
 
+describe('hostile pages', () => {
+  it('reads hostile hreflang links and Link headers in linear time', async () => {
+    const alternates =
+      `<link rel="alternate" hreflang="de" href="http://[${'#'.repeat(40_000)}\nx">` +
+      '<link rel="alternate" hreflang="en" href="https://example.com/">';
+    const hostile = page(goodHead + alternates, undefined, { link: '<'.repeat(40_000) });
+    const started = performance.now();
+    const run = await seo(site({ 'https://example.com/': hostile }), {
+      checks: ['seo.hreflang', 'seo.canonical'],
+    });
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(run.result('seo.canonical').outcome).toBe('self');
+  });
+
+  it('reads valid structured data of any depth', async () => {
+    const nested = `${'['.repeat(20_000)}{"@type":"Organization"}${']'.repeat(20_000)}`;
+    const head = `<title>Example</title><script type="application/ld+json">${nested}</script>`;
+    const run = await seo(site({ 'https://example.com/': page(head) }), {
+      checks: ['seo.structured-data'],
+    });
+    expect(run.result('seo.structured-data').params.types).toEqual(['Organization']);
+  });
+});
+
 describe('sitemaps', () => {
   it('reads gzip sitemaps and samples listed URLs', async () => {
     const xml =

@@ -131,7 +131,7 @@ export const metaDescription = defineCheck({
 function linkHeaderCanonicals(fact: Extract<DocumentFact, { ok: true }>): string[] {
   return headerValues(fact.response, 'link').flatMap((value) =>
     value.split(/,(?=\s*<)/).flatMap((part) => {
-      const match = /<([^>]*)>\s*;(.*)$/.exec(part.trim());
+      const match = /^<([^>]*)>\s*;(.*)$/.exec(part.trim());
       return match !== null && /rel\s*=\s*"?canonical"?/i.test(match[2] ?? '')
         ? [match[1] ?? '']
         : [];
@@ -140,7 +140,10 @@ function linkHeaderCanonicals(fact: Extract<DocumentFact, { ok: true }>): string
 }
 
 function sameUrl(a: string, b: string): boolean {
-  const strip = (url: string) => url.replace(/#.*$/, '').replace(/\/$/, '');
+  const strip = (url: string) => {
+    const hash = url.indexOf('#');
+    return (hash === -1 ? url : url.slice(0, hash)).replace(/\/$/, '');
+  };
   return strip(a) === strip(b);
 }
 
@@ -352,17 +355,21 @@ export const socialPreview = defineCheck({
   }),
 });
 
-function schemaTypes(value: unknown, into: Set<string>): void {
-  if (Array.isArray(value)) {
-    for (const item of value) schemaTypes(item, into);
-    return;
+function schemaTypes(root: unknown, into: Set<string>): void {
+  // A loop, not recursion: valid JSON can nest deeper than the call stack.
+  const pending = [root];
+  for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
+    if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i -= 1) pending.push(value[i] as unknown);
+      continue;
+    }
+    if (typeof value !== 'object' || value === null) continue;
+    const record = value as Record<string, unknown>;
+    const type = record['@type'];
+    if (typeof type === 'string') into.add(type);
+    else if (Array.isArray(type)) for (const t of type) if (typeof t === 'string') into.add(t);
+    if (record['@graph'] !== undefined) pending.push(record['@graph']);
   }
-  if (typeof value !== 'object' || value === null) return;
-  const record = value as Record<string, unknown>;
-  const type = record['@type'];
-  if (typeof type === 'string') into.add(type);
-  else if (Array.isArray(type)) for (const t of type) if (typeof t === 'string') into.add(t);
-  if (record['@graph'] !== undefined) schemaTypes(record['@graph'], into);
 }
 
 export const structuredData = defineCheck({
