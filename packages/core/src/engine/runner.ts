@@ -120,6 +120,10 @@ export async function* scan(
   const target = typeof input === 'string' ? parseTarget(input, resolved.profile) : input;
   const clock = options.now ?? (() => new Date());
   const bundle = registry.messages(resolved.locale);
+  const selected = selectChecks(
+    registry.checks.filter((check) => check.profiles.includes(resolved.profile)),
+    options.checks,
+  );
 
   const controller = new AbortController();
   const totalTimer = setTimeout(() => controller.abort(), resolved.limits.totalTimeoutMs);
@@ -129,29 +133,24 @@ export async function* scan(
 
   const ctx = new ScanContext(target, net, resolved, controller.signal, clock);
   const stopped = whenAborted(controller.signal);
-  const selected = selectChecks(
-    registry.checks.filter((check) => check.profiles.includes(resolved.profile)),
-    options.checks,
-  );
   const reportId = crypto.randomUUID();
   const startedAt = clock().toISOString();
-
-  yield {
-    type: 'started',
-    reportId,
-    target: reportTarget(target, resolved),
-    checks: selected.map((check) => ({
-      id: check.id,
-      category: check.category,
-      title: bundle.checks[check.id]?.title ?? check.id,
-    })),
-  };
-
   const results = new Map<string, CheckResult>();
   const running = new Map<string, Promise<{ id: string; value: Finished | typeof STOPPED }>>();
   let next = 0;
 
   try {
+    yield {
+      type: 'started',
+      reportId,
+      target: reportTarget(target, resolved),
+      checks: selected.map((check) => ({
+        id: check.id,
+        category: check.category,
+        title: bundle.checks[check.id]?.title ?? check.id,
+      })),
+    };
+
     while (next < selected.length || running.size > 0) {
       while (
         running.size < resolved.limits.concurrency &&

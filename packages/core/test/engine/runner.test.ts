@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defineCheck, outcome } from '../../src/engine/check.js';
 import { createRegistry, type CheckModule } from '../../src/engine/registry.js';
 import { runScan, scan, type ScanEvent } from '../../src/engine/runner.js';
@@ -182,5 +182,23 @@ describe('scan runner', () => {
     }
     expect(seen).toBeDefined();
     expect(seen?.aborted).toBe(true);
+  });
+
+  it('cleans up when the consumer stops reading right after the start', async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const removed = vi.spyOn(controller.signal, 'removeEventListener');
+      const registry = createRegistry([module({ a: async () => outcome.pass('fine') })]);
+      const options = { profile: 'site' as const, signal: controller.signal };
+      for await (const event of scan('example.com', net, options, registry)) {
+        expect(event.type).toBe('started');
+        break;
+      }
+      expect(vi.getTimerCount()).toBe(0);
+      expect(removed).toHaveBeenCalledWith('abort', expect.any(Function));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
