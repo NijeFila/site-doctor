@@ -107,4 +107,27 @@ describe('email header analysis', () => {
       expect(describeFinding(finding, 'sr').summary).not.toBe(finding.code);
     }
   });
+
+  it('reads a hop date that ends in a comment', () => {
+    const hop = analyzeHeaders(
+      'Received: from a.example by b.example; Wed, 03 Dec 2026 10:05:00 +0000 (UTC)\r\n',
+    ).received[0];
+    expect(hop?.date).toBe('2026-12-03T10:05:00.000Z');
+  });
+
+  it('finds an address written inside the display name', () => {
+    const shown = analyzeHeaders(
+      'From: "Help desk: support@bank.example" <news@shop.example>\r\n',
+    ).findings.find((f) => f.code === 'display-name-address');
+    expect(shown?.params).toMatchObject({ shown: 'support@bank.example' });
+  });
+
+  it('analyses hostile headers in linear time', () => {
+    const started = performance.now();
+    analyzeHeaders(
+      `Received: from a by b; x${' '.repeat(100_000)}y\r\n` +
+        `From: "${'a'.repeat(100_000)}" <x@shop.example>\r\n`,
+    );
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
 });

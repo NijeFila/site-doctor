@@ -158,13 +158,21 @@ export function parseMailbox(value: string): Mailbox | null {
   };
 }
 
+/** Drops a final comment such as "(UTC)", like `/\s*\([^)]*\)\s*$/` but in linear time. */
+function withoutTrailingComment(text: string): string {
+  const end = text.trimEnd();
+  if (!end.endsWith(')')) return text;
+  const open = end.indexOf('(', end.lastIndexOf(')', end.length - 2) + 1);
+  return open === -1 ? text : end.slice(0, open).trimEnd();
+}
+
 function parseReceived(value: string): Omit<ReceivedHop, 'delaySeconds'> {
   const semicolon = value.lastIndexOf(';');
   const clauses = semicolon === -1 ? value : value.slice(0, semicolon);
   const dateText = semicolon === -1 ? '' : value.slice(semicolon + 1).trim();
   const token = (name: string) =>
     new RegExp(`(?:^|\\s)${name}\\s+([^\\s;]+)`, 'i').exec(clauses)?.[1] ?? null;
-  const time = Date.parse(dateText.replace(/\s*\([^)]*\)\s*$/, ''));
+  const time = Date.parse(withoutTrailingComment(dateText));
   return {
     from: token('from'),
     by: token('by'),
@@ -368,14 +376,17 @@ function findingsFor(
   if (a.replyTo !== null && a.from !== null && !aligned(a.replyTo.domain, a.from.domain)) {
     add('reply-to-differs', 'low', 'derived', { from: a.from.domain, replyTo: a.replyTo.domain });
   }
-  const shownAddress = /[\w.+-]+@([\w-]+\.[\w.-]+)/.exec(a.from?.displayName ?? '');
+  // Matching only where a word begins keeps a long run of letters without an @ from costing
+  // quadratic time.
+  const shownAddress = /(?:^|[^\w.+-])([\w.+-]+@([\w-]+\.[\w.-]+))/.exec(a.from?.displayName ?? '');
   if (
     shownAddress?.[1] !== undefined &&
+    shownAddress[2] !== undefined &&
     a.from !== null &&
-    !aligned(shownAddress[1], a.from.domain)
+    !aligned(shownAddress[2], a.from.domain)
   ) {
     add('display-name-address', 'medium', 'derived', {
-      shown: shownAddress[0],
+      shown: shownAddress[1],
       actual: a.from.address,
     });
   }
