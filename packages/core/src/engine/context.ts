@@ -137,19 +137,16 @@ export class ScanContext {
     return pending;
   }
 
-  /** One HTTP request without following redirects. Memoised by method, URL and limits. */
+  /** One HTTP request without following redirects. Memoised by method, URL, limits and timeout. */
   http(
     request: Omit<HttpRequest, 'timeoutMs' | 'signal'> & { timeoutMs?: number },
   ): Promise<Observed<HttpResponse>> {
-    const key = `http:${request.method}:${request.maxBodyBytes}:${request.accept ?? ''}:${request.url}`;
+    const timeoutMs = request.timeoutMs ?? this.options.limits.requestTimeoutMs;
+    const key = `http:${request.method}:${request.maxBodyBytes}:${request.accept ?? ''}:${timeoutMs}:${request.url}`;
     return this.memo(key, () =>
       observe(() => {
         this.spendRequest();
-        return this.net.http({
-          ...request,
-          timeoutMs: request.timeoutMs ?? this.options.limits.requestTimeoutMs,
-          signal: this.signal,
-        });
+        return this.net.http({ ...request, timeoutMs, signal: this.signal });
       }),
     );
   }

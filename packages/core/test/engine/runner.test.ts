@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { defineCheck, outcome } from '../../src/engine/check.js';
+import { defineCheck, outcome, type CheckOutcome } from '../../src/engine/check.js';
+import type { ScanContext } from '../../src/engine/context.js';
 import { createRegistry, type CheckModule } from '../../src/engine/registry.js';
 import { runScan, scan, type ScanEvent } from '../../src/engine/runner.js';
 import { fakeNet } from '../helpers/fake-net.js';
@@ -7,7 +8,7 @@ import { fakeNet } from '../helpers/fake-net.js';
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function module(
-  behaviour: Record<string, () => Promise<ReturnType<typeof outcome.pass>>>,
+  behaviour: Record<string, (ctx: ScanContext) => Promise<CheckOutcome>>,
 ): CheckModule {
   const names = Object.keys(behaviour);
   const bundle = (prefix: string) => ({
@@ -26,7 +27,7 @@ function module(
         id: `demo.${n}`,
         category: 'availability',
         profiles: ['site'],
-        run: () => behaviour[n]!(),
+        run: (ctx) => behaviour[n]!(ctx),
       }),
     ),
     messages: { en: bundle('Check'), sr: bundle('Provera') },
@@ -200,5 +201,25 @@ describe('scan runner', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps requests with different timeouts apart', async () => {
+    const recorder = fakeNet({ http: { 'https://example.com/': { status: 200 } } });
+    const registry = createRegistry([
+      module({
+        twice: async (ctx) => {
+          const request = {
+            url: 'https://example.com/',
+            method: 'GET' as const,
+            maxBodyBytes: 1024,
+          };
+          await ctx.http({ ...request, timeoutMs: 1_000 });
+          await ctx.http(request);
+          return outcome.pass('fine');
+        },
+      }),
+    ]);
+    await runScan('example.com', recorder, { profile: 'site' }, registry);
+    expect(recorder.calls.filter((call) => call === 'GET https://example.com/')).toHaveLength(2);
   });
 });
