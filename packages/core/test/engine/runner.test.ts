@@ -203,6 +203,65 @@ describe('scan runner', () => {
     }
   });
 
+  it('starts no new work in a check that ran out of time', async () => {
+    const recorder = fakeNet({});
+    let resumed: () => void = () => undefined;
+    const lateCheckResumed = new Promise<void>((resolve) => (resumed = resolve));
+    const registry = createRegistry([
+      module({
+        late: async (ctx) => {
+          await wait(150);
+          await ctx.dns('late.example.com', 'A');
+          await ctx.memo('late', () => ctx.dns('memo.example.com', 'A')).catch(() => null);
+          resumed();
+          return outcome.pass('fine');
+        },
+        next: async () => (await lateCheckResumed, outcome.pass('fine')),
+      }),
+    ]);
+    const report = await runScan(
+      'example.com',
+      recorder,
+      { profile: 'site', limits: { checkTimeoutMs: 100, concurrency: 1 } },
+      registry,
+    );
+    expect(report.results.map((r) => [r.id, r.outcome])).toEqual([
+      ['demo.late', 'check-timeout'],
+      ['demo.next', 'fine'],
+    ]);
+    expect(recorder.calls).toEqual([]);
+  });
+
+  it('finishes shared work for other checks after the check that started it ran out of time', async () => {
+    const recorder = fakeNet({});
+    const registry = createRegistry([
+      module({
+        starter: async (ctx) => {
+          void ctx.memo('shared', async () => {
+            await wait(150);
+            return (await ctx.dns('shared.example.com', 'A')).ok;
+          });
+          return new Promise<CheckOutcome>(() => undefined);
+        },
+        reader: async (ctx) => {
+          if (!(await ctx.memo('shared', async () => false))) throw new Error('cut short');
+          return outcome.pass('fine');
+        },
+      }),
+    ]);
+    const report = await runScan(
+      'example.com',
+      recorder,
+      { profile: 'site', limits: { checkTimeoutMs: 100, concurrency: 1 } },
+      registry,
+    );
+    expect(report.results.map((r) => [r.id, r.status])).toEqual([
+      ['demo.starter', 'unavailable'],
+      ['demo.reader', 'pass'],
+    ]);
+    expect(recorder.calls).toContain('DNS A shared.example.com');
+  });
+
   it('keeps requests with different timeouts apart', async () => {
     const recorder = fakeNet({ http: { 'https://example.com/': { status: 200 } } });
     const registry = createRegistry([

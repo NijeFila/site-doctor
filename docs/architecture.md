@@ -31,8 +31,9 @@ server.
    coded reason: IP literal, private namespace, unusual port, credentials).
 2. The runner selects checks for the profile (`site` or `email`) and any `--only` filter, then
    runs them with bounded concurrency. Each check has its own time limit; the scan has a total
-   one. Cancelling the scan (Ctrl+C, closing the browser tab) stops it and still produces a
-   partial report.
+   one. A check that runs out of time starts no new work, but work it shares with other
+   checks finishes. Cancelling the scan (Ctrl+C, closing the browser tab) stops it and still
+   produces a partial report.
 3. Checks share a `ScanContext`. Facts are computed once and memoised: if ten checks need the
    home page, it is fetched once. The context also enforces the request and DNS-query budget.
 4. Each check returns an outcome code, a status, a severity, parameters and evidence. The

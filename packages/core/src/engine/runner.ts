@@ -72,16 +72,17 @@ async function runOne(
 ): Promise<Finished | typeof STOPPED> {
   const checkedAt = ctx.now().toISOString();
   const started = performance.now();
+  const deadline = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<CheckOutcome>((resolve) => {
-    timer = setTimeout(
-      () => resolve({ outcome: 'check-timeout', status: 'unavailable', severity: 'info' }),
-      timeoutMs,
-    );
+    timer = setTimeout(() => {
+      deadline.abort();
+      resolve({ outcome: 'check-timeout', status: 'unavailable', severity: 'info' });
+    }, timeoutMs);
   });
   // Starting inside then() also catches a custom check that throws before returning a promise.
   const work = Promise.resolve()
-    .then(() => check.run(ctx))
+    .then(() => check.run(ctx.forCheck(deadline.signal)))
     .catch((error: unknown): CheckOutcome => ({
       outcome: 'internal-error',
       status: 'inconclusive',

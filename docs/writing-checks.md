@@ -78,6 +78,13 @@ with a closed set of error codes. They do not throw.
 Requests are bounded by `ctx.options.limits`. Do not raise limits inside a check, do not
 crawl, do not request more than a handful of URLs, and only use GET or HEAD.
 
+Each check has its own time limit. When it passes, the result is `check-timeout` and the
+check can start no new work: requests return an `aborted` error without being sent, and
+`ctx.memo` rejects keys that have no value yet. A `ctx.memo` computation the check started
+earlier still runs to the end, because other checks may be waiting for it; until it
+finishes, the check's own requests are sent too. For the same reason, do not pass
+`ctx.signal` into work inside `ctx.memo`: it aborts when the check runs out of time.
+
 ## Messages
 
 Every outcome a check can return needs English and Serbian text: a `summary` (what was found,
