@@ -101,6 +101,14 @@ private destinations (see [threat-model.md](threat-model.md)), but you should al
 
 The server never exposes `--connect-to` or any other way to choose the destination address.
 
+## One instance per data directory
+
+Rate limits, the scan queue and the monitoring scheduler live in the server process, next to
+a local SQLite database. Run one server per data directory: two processes sharing a database
+would both probe the same monitors, could deliver the same webhook twice, and would each
+count rate limits on their own. To run more scans at once, raise
+`SITE_DOCTOR_MAX_CONCURRENT_SCANS` on a larger host.
+
 ## Back-ups
 
 Everything persistent is in `site-doctor.sqlite` in the data directory (plus `-wal` and
