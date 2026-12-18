@@ -85,6 +85,9 @@ _A response, a DMARC report or a header block exploits a parser or the UI._
   off in the parser.
 - HTML is parsed with parse5 into a data structure; nothing from a scanned page is ever
   executed, rendered as HTML or loaded by the UI.
+- robots.txt rules, HTML of any nesting depth and email headers are read in linear time:
+  patterns are matched without backtracking regular expressions, and the HTML tree is walked
+  without recursion. Tests feed each of them pathological input.
 - The UI renders all text through Preact (escaped). The HTML report export escapes every
   value. The server sends `Content-Security-Policy: default-src 'none'; script-src 'self'; …`
   with `frame-ancestors 'none'`.
